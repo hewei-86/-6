@@ -31,7 +31,7 @@ function chat(){
 <template>
   <div>
     <div class="title">
-      <h3>智能RA检索助手</h3>
+      <h3>智能RAG检索助手</h3>
     </div>
     <div class="chat-box">
       <div v-for="item in ls" :key="item.nr" :class="item.lx=='user'?'user':'ai'">
