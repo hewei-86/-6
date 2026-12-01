@@ -16,11 +16,18 @@ compose() {
 }
 
 smoke() {
-  local web_addr admin_addr
+  local web_addr admin_addr url attempt
   web_addr=$(compose "$1" "$2" port web 80) || return
   admin_addr=$(compose "$1" "$2" port admin 80) || return
-  curl --fail --fail-early --silent --show-error --retry 8 --retry-all-errors --retry-delay 2 --max-time 5 \
-    "http://$web_addr/" "http://$web_addr/api/v1/colors" "http://$admin_addr/" >/dev/null
+  for url in "http://$web_addr/" "http://$web_addr/api/v1/colors" "http://$admin_addr/"; do
+    for attempt in {1..8}; do
+      if curl --fail --silent --show-error --max-time 5 "$url" >/dev/null; then
+        break
+      fi
+      if (( attempt == 8 )); then return 1; fi
+      sleep 2
+    done
+  done
 }
 
 previous=
