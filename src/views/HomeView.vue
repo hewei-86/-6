@@ -60,7 +60,7 @@ function chat(){
 <template>
   <div>
     <div class="tou">
-      <h3>AI课程助手</h3>
+      <h3>AI课程助手手手</h3>
       <h3>用户：{{ token.name }}</h3>
       <el-button type="primary" @click="logout">退出登录</el-button>
     </div>
