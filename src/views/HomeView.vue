@@ -5,7 +5,7 @@ import { ElMessage } from 'element-plus'
 import axios from 'axios'
 const router = useRouter()
 const zt=ref(false)
-const token=JSON.parse(localStorage.getItem('token'))||{name:"用户",user_id:""}
+const token=JSON.parse(localStorage.getItem('token'))||{name:"hewei",user_id:"1"}
 const pro=ref({
   question:'',
   user_id:token.id
