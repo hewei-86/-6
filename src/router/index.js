@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import HomeView from '../views/HomeView.vue'
+import Login from '@/views/login.vue'
 
 
 const router = createRouter({
@@ -9,6 +10,10 @@ const router = createRouter({
       path: '/',
       name: 'home',
       component: HomeView,
+    },
+       {
+      path: '/login',
+      component: Login,
     },
     {
       path: '/about',

@@ -1,109 +1,144 @@
 <script setup>
-import axios from 'axios'
 import { ref } from 'vue'
-const ls = ref([])
-const question = ref('')
+import{useRouter} from 'vue-router'
+import { ElMessage } from 'element-plus'
+import axios from 'axios'
+const router = useRouter()
 const zt=ref(false)
-function chat(){
-  ls.value.push({
-    nr:question.value,
-    lx:"user"
-  })
-  let nr=question.value
-  question.value=''
-  zt.value=true
+const token=JSON.parse(localStorage.getItem('token'))||{name:"用户",user_id:""}
+const pro=ref({
+  question:'',
+  user_id:token.id
+})
+const ls=ref([])
+function getls(){
   const prompt={
-    question:nr
+    uid:token.id
+  }
+  axios.get("/api/ls",{params:prompt}).then(res=>{
+    if(res.data.code==200){
+      ls.value=res.data.data
+    }
+  })
+}
+getls()
+function logout(){
+  localStorage.removeItem('token')
+  router.push('/login')
+  ElMessage.success('退出登录成功')
+}
+function chat(){
+  if(pro.question==''){
+    ElMessage.error('请输入问题')
+    return
+  }
+  zt.value=true
+  let nr=pro.value.question
+  ls.value.push({
+        lx:'user',
+        message:nr
+      })
+  pro.value.question=''
+  let prompt={
+    question:nr,
+    user_id:token.id
   }
   axios.post("/api/chat",prompt).then(res=>{
     if(res.data.code==200){
-      ls.value.push({
-        nr:res.data.date,
-        lx:"ai"
-      })
+      getls()
       zt.value=false
     }
   })
-
 }
+
 </script>
 
 <template>
   <div>
-    <div class="title">
-      <h3>智能RAG检索助手</h3>
+    <div class="tou">
+      <h3>AI课程助手</h3>
+      <h3>用户：{{ token.name }}</h3>
+      <el-button type="primary" @click="logout">退出登录</el-button>
     </div>
-    <div class="chat-box">
-      <div v-for="item in ls" :key="item.nr" :class="item.lx=='user'?'user':'ai'">
+    <div class="zt">
+      <div v-for="item in ls" :key="item.id" :class="item.lx=='user'?'user':'ai'">
         <div :class="item.lx=='user'?'users':'ais'">
-          {{item.lx=='user'?'用户':'助手'}}
+          {{ item.lx=='user'?'用户':'AI' }}
         </div>
-        <div class="nr">
-          {{item.nr}}
+        <div class="msg">
+          {{ item.message }}
         </div>
       </div>
+
     </div>
-    <div class="input">
-      <el-input type="text" v-model="question" placeholder="请输入问题"></el-input>
-      <el-button @click="chat" :disabled="zt">{{ zt?'思考中...':'发送' }}</el-button>
+    <div class="tw">
+      <el-input v-model="pro.question" placeholder="请输入问题"></el-input>
+      <el-button type="primary" @click="chat" :disabled="zt">{{ zt?'思考中':'发送' }}</el-button>
     </div>
   </div>
 </template>
+
 <style scoped>
-.nr{
+.msg{
   max-width: 70%;
   padding: 5px;
   background-color: rgb(255, 255, 255);
-  border-radius: 5px;
+  border-radius: 10px;
 }
 .user{
-  padding: 5px;
+  padding: 10px;
   display: flex;
-  gap: 5px;
   flex-direction: row-reverse;
+  gap: 10px;
 }
 .ai{
-  padding: 5px;
+  padding: 10px;
   display: flex;
-  gap: 5px;
+  flex-direction: row;
+  gap: 10px;
 }
 .users{
   width: 50px;
   height: 30px;
+  background-color: rgb(147, 231, 121);
+  border-radius: 25px;
+  line-height: 30px;
   text-align: center;
-  border-radius: 5px;
-  background-color: rgb(145, 193, 236);
 }
 .ais{
   width: 50px;
   height: 30px;
+  background-color: rgb(231, 147, 147);
+  border-radius: 25px;
+  line-height: 30px;
   text-align: center;
-  border-radius: 5px;
-  background-color: rgb(158, 236, 145);
 }
-.input{
-   width: 600px;
+.tw{
+  width: 600px;
   height: 50px;
-  line-height: 50px;
   margin: 0 auto;
-  background-color: rgb(103, 214, 190);
-  text-align: center;
+  background-color: rgb(177, 227, 229);
   display: flex;
-  gap: 5px;
+  justify-content: space-between;
   align-items: center;
 }
-.title{
+.zt{
+  width: 600px;
+  height: 450px;
+  margin: 0 auto;
+  background-color: rgb(213, 190, 190);
+  overflow: auto;
+}
+.tou{
   width: 600px;
   height: 50px;
-  line-height: 50px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
   margin: 0 auto;
-  background-color: rgb(153, 214, 103);
-  text-align: center;
+  background-color: rgb(172, 245, 221);
 }
-.chat-box{
-  width: 600px;
-  height: 500px;
-  margin: 0 auto;
-  background-color: rgb(255, 237, 211);
+h3{
+  margin: 0;
 }
 </style>
