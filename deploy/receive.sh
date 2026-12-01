@@ -2,6 +2,10 @@
 set -euo pipefail
 umask 077
 
+if [[ -n "${SSH_ORIGINAL_COMMAND:-}" ]]; then
+  [[ "$SSH_ORIGINAL_COMMAND" =~ ^deploy\ ([a-f0-9]{40})$ ]] || exit 1
+  RELEASE_TAG=${BASH_REMATCH[1]}
+fi
 [[ "${RELEASE_TAG:-}" =~ ^[a-f0-9]{40}$ ]]
 deploy_root="$HOME/nailtale-deploy"
 mkdir -p "$deploy_root/releases"

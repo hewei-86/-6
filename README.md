@@ -233,9 +233,10 @@ Docker Compose 已配置 MySQL 8.0、Redis、Qdrant、API、用户端 H5 和管�
 ### GitHub Actions 部署
 
 1. 在部署账号的服务器家目录建立 `~/nailtale-deploy`，把 `.env.docker.example` 复制为该目录的 `.env`，权限设为 `600`。填写真实 HTTPS 地址和独立随机密码。数据库连接串中的 `MYSQL_PASSWORD` 建议用十六进制随机字符串，避免 URL 保留字符。
-2. 在 GitHub 仓库的 Actions Secrets 配置 `DEPLOY_HOST`、`DEPLOY_USER`、`DEPLOY_SSH_KEY`、`DEPLOY_KNOWN_HOSTS`，非默认端口时加 `DEPLOY_PORT`。部署使用专用 SSH 密钥，`DEPLOY_KNOWN_HOSTS` 填写从服务器可信来源核对的主机公钥记录。部署账号需能执行 Docker Compose。
-3. 在 `main` 手动运行 **CI and cloud deployment** 完成首发。CI 会检查用户端、管理端和后端，发布前会构建三张版本化镜像。容器或同源接口检查失败时，会恢复上次验证通过的应用版本。数据卷在发布之间复用。
-4. 首发验证通过后，在 GitHub Actions Variables 将 `CD_ENABLED` 设为 `true`，后续提交到 `main` 会在 CI 通过后自动发布。
+2. 将 `deploy/receive.sh` 安装到服务器 `~/nailtale-deploy/receive-ci.sh`，设为部署账号可执行。为 CI 使用专用 SSH 密钥，在 `authorized_keys` 为这个公钥添加 `restrict,command="/绝对路径/nailtale-deploy/receive-ci.sh"` 选项。部署账号需能执行 Docker Compose。
+3. 在 GitHub 仓库的 Actions Secrets 配置 `DEPLOY_HOST`、`DEPLOY_USER`、`DEPLOY_SSH_KEY`、`DEPLOY_KNOWN_HOSTS`，非默认端口时加 `DEPLOY_PORT`。从服务器可信来源核对主机公钥记录后填入 `DEPLOY_KNOWN_HOSTS`。
+4. 在 `main` 手动运行 **CI and cloud deployment** 完成首发。CI 会检查用户端、管理端和后端，发布前会构建三张版本化镜像。容器或同源接口检查失败时，会恢复上次验证通过的应用版本。数据卷在发布之间复用。
+5. 首发验证通过后，在 GitHub Actions Variables 将 `CD_ENABLED` 设为 `true`，后续提交到 `main` 会在 CI 通过后自动发布。
 
 ### 服务器直接启动
 

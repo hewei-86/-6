@@ -17,8 +17,7 @@ trap 'rm -f -- "$scratch/key" "$scratch/known_hosts"; rmdir -- "$scratch"' EXIT
 printf '%s\n' "$DEPLOY_SSH_KEY" > "$scratch/key"
 printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$scratch/known_hosts"
 
-receive=$(git show "$release_tag:deploy/receive.sh")
 git archive --format=tar.gz "$release_tag" docker-compose.yml backend frontend admin deploy |
   ssh -p "$port" -i "$scratch/key" -o BatchMode=yes -o IdentitiesOnly=yes \
     -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$scratch/known_hosts" -o ConnectTimeout=15 \
-    "$DEPLOY_USER@$DEPLOY_HOST" "RELEASE_TAG=$release_tag bash -c $(printf '%q' "$receive")"
+    "$DEPLOY_USER@$DEPLOY_HOST" "deploy $release_tag"
