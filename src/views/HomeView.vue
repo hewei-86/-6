@@ -17,7 +17,7 @@ function getls(){
   }
   axios.get("/api/ls",{params:prompt}).then(res=>{
     if(res.data.code==200){
-      ls.value=res.data.data
+      ls.value=res.data.data||[]
     }
   })
 }
@@ -45,6 +45,10 @@ function chat(){
   }
   axios.post("/api/chat",prompt).then(res=>{
     if(res.data.code==200){
+      ls.value.push({
+        lx:'ai',
+        message:res.data.data
+      })
       getls()
       zt.value=false
     }
