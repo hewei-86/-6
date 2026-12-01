@@ -1,0 +1,55 @@
+from functools import lru_cache
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    app_name: str = "Nailtale API"
+    environment: str = "development"
+    api_prefix: str = "/api/v1"
+    secret_key: str = "change-me-in-production-nailtale"
+    access_token_minutes: int = 60 * 24 * 7
+    allow_demo_login: bool = False
+    allow_simulated_membership_payment: bool = False
+    spug_sms_url: SecretStr = SecretStr("")
+    amap_web_service_key: SecretStr = SecretStr("")
+    database_url: str = "sqlite:///./nailed_dev.db"
+    cors_origins: str = "http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:5174,http://localhost:5174"
+    admin_username: str = "admin"
+    admin_password: str = "NailAdmin!2026"
+    admin_display_name: str = "林晚的管理员"
+    qwen_api_key: SecretStr = SecretStr("")
+    qwen_base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    qwen_model: str = "qwen3.8-max"
+    jimeng_api_key: str = ""
+    jimeng_base_url: str = "https://ark.cn-beijing.volces.com/api/v3"
+    jimeng_model: str = "doubao-seedream-4-0-20260415"
+    public_base_url: str = "http://127.0.0.1:8000"
+    media_root: str = "media"
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def demo_login_enabled(self) -> bool:
+        return self.environment.strip().lower() == "development" and self.allow_demo_login
+
+    @property
+    def membership_simulation_enabled(self) -> bool:
+        return self.environment.strip().lower() == "development" and self.allow_simulated_membership_payment
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()

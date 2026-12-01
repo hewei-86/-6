@@ -1,0 +1,585 @@
+<template>
+  <view class="ai-wear-screen">
+    <view class="ai-wear-nav">
+      <button class="nav-back ui-icon-button" aria-label="关闭 AI 一键穿戴" hover-class="none" @tap="close">✕</button>
+      <view class="nav-copy">
+        <text class="nav-kicker">AI FITTING ROOM</text>
+        <text class="nav-title">AI 一键穿戴</text>
+      </view>
+      <view class="nav-spacer"></view>
+    </view>
+
+    <scroll-view class="ai-wear-body" scroll-y :show-scrollbar="false">
+      <view class="ai-wear-heading">
+        <text class="wear-kicker">JIMENG · SEEDREAM 4.0</text>
+        <text class="wear-title">把你的手，<br />交给一套新美甲。</text>
+        <text class="wear-desc">上传一张手照和一张美甲参考图，预览参考款在你手上的效果。</text>
+      </view>
+
+      <view class="tryon-quota">
+        <text v-if="remainingQuota !== null">剩余 {{ remainingQuota }} 次 AI 试戴</text>
+        <button class="quota-link" @tap="app.openMembership">会员中心 ›</button>
+      </view>
+
+      <view class="upload-grid">
+        <view class="upload-card" :class="{ filled: handPreview }" @tap="pickImage('hand')">
+          <image v-if="handPreview" class="upload-preview" :src="handPreview" mode="aspectFill" />
+          <view v-else class="upload-empty">
+            <view class="upload-plus">＋</view>
+            <text class="upload-label">自己的手</text>
+          </view>
+          <view class="upload-number">01</view>
+          <view class="upload-overlay">
+            <text class="upload-title">{{ handPreview ? '更换手照' : '上传手照' }}</text>
+            <text class="upload-note">五指可见 · 自然光</text>
+          </view>
+        </view>
+
+        <view class="upload-card" :class="{ filled: referencePreview }" @tap="pickImage('reference')">
+          <image v-if="referencePreview" class="upload-preview" :src="referencePreview" mode="aspectFill" />
+          <view v-else class="upload-empty">
+            <view class="upload-plus">＋</view>
+            <text class="upload-label">参考款</text>
+          </view>
+          <view class="upload-number">02</view>
+          <view class="upload-overlay">
+            <text class="upload-title">{{ referencePreview ? '更换参考图' : '上传参考图' }}</text>
+            <text class="upload-note">单甲 / 美甲手都可以</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="wear-tips">
+        <view class="tip-dot"></view>
+        <text>手照请避免滤镜和严重阴影；参考图越清晰，甲面细节保留得越好。</text>
+      </view>
+
+      <view class="prompt-card">
+        <text class="prompt-label">补充要求 <text class="prompt-optional">可选</text></text>
+        <textarea
+          v-model="prompt"
+          class="prompt-input"
+          :maxlength="300"
+          placeholder="比如：保留戒指和袖口，甲面更透亮一点"
+          placeholder-class="prompt-placeholder"
+          :auto-height="true"
+        />
+      </view>
+
+      <view v-if="status !== 'idle'" class="job-card" :class="{ failed: status === 'failed', succeeded: status === 'succeeded' }">
+        <view class="job-top">
+          <view class="job-status-dot"></view>
+          <text class="job-status">{{ statusText }}</text>
+          <text v-if="status === 'processing' || status === 'submitted'" class="job-time">{{ elapsed }}s</text>
+        </view>
+        <view v-if="status === 'processing' || status === 'submitted'" class="job-track">
+          <view class="job-track-fill"></view>
+        </view>
+        <text v-if="errorMessage" class="job-error">{{ errorMessage }}</text>
+        <text v-else-if="status === 'succeeded'" class="job-note">生成已完成，结果仅自己可见，保存后才会进入作品。</text>
+        <text v-else class="job-note">已提交即梦，通常需要 20–60 秒，请保持页面打开。</text>
+      </view>
+
+      <view v-if="resultUrl" class="result-card">
+        <image class="result-image" :src="resultUrl" mode="widthFix" />
+        <view class="result-caption">
+          <text class="result-kicker">YOUR AI FITTING</text>
+          <text class="result-note">{{ resultNote }}</text>
+        </view>
+      </view>
+
+      <view v-if="status === 'succeeded' && resultUrl" class="result-actions">
+        <button class="action-secondary" :disabled="savingDraft" @tap="saveDraft">
+          {{ draftSaved ? '已存入草稿箱' : savingDraft ? '保存中…' : '存为草稿' }}
+        </button>
+        <button class="action-secondary" :disabled="downloading" @tap="downloadResult">
+          {{ downloading ? '下载中…' : '下载图片 ↓' }}
+        </button>
+        <button class="action-secondary" :disabled="saving || saved" @tap="saveResult">
+          {{ saved ? '已保存到我的作品' : saving ? '保存中…' : '保存到我的作品' }}
+        </button>
+        <button class="action-primary" :disabled="publishing" @tap="publishResult">
+          {{ publishing ? '打开中…' : '发布到社区 ↗' }}
+        </button>
+      </view>
+
+      <button v-if="!resultUrl" class="generate-button" :disabled="!canGenerate || generating || remainingQuota === 0" @tap="generate">
+        <view class="generate-copy">
+          <text class="generate-title">{{ generating ? '正在生成上手图…' : remainingQuota === 0 ? '试戴次数已用完' : '开始生成' }}</text>
+          <text class="generate-note">{{ generating ? '请稍候，AI 正在保留你的手型与光线' : '2 张图 · 约 20–60 秒' }}</text>
+        </view>
+        <text class="generate-arrow">{{ generating ? '…' : '↗' }}</text>
+      </button>
+
+      <button v-else class="generate-button ghost" @tap="reset">再做一张</button>
+
+      <view class="privacy-note">
+        <text>图片会发送给即梦 / 火山方舟用于生成，生成结果保存后才会公开。请勿上传他人手部照片。</text>
+      </view>
+    </scroll-view>
+  </view>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useAppStore } from '../../composables/useAppStore'
+import {
+  ApiError,
+  createAiTryonJob,
+  getAiTryonJob,
+  getMembership,
+  mapRemoteLook,
+  saveAiTryonResult,
+  tryonDownloadUrl,
+} from '../../services/api'
+import { imageToDataUrl } from '../../utils/image'
+import { saveImageToDevice } from '../../utils/download'
+
+const app = useAppStore()
+const s = app.state
+
+type Slot = 'hand' | 'reference'
+type JobStatus = 'idle' | 'submitted' | 'processing' | 'succeeded' | 'failed'
+
+const handPath = ref('')
+const referencePath = ref('')
+const handData = ref('')
+const referenceData = ref('')
+const handPreview = ref('')
+const referencePreview = ref('')
+const prompt = ref('')
+const status = ref<JobStatus>('idle')
+const jobId = ref<number | null>(null)
+const resultUrl = ref('')
+const errorMessage = ref('')
+const generating = ref(false)
+const saving = ref(false)
+const saved = ref(false)
+const savingDraft = ref(false)
+const draftSaved = ref(false)
+const downloading = ref(false)
+const publishing = ref(false)
+const elapsed = ref(0)
+const remainingQuota = ref<number | null>(null)
+
+let pollTimer: ReturnType<typeof setInterval> | null = null
+let elapsedTimer: ReturnType<typeof setInterval> | null = null
+
+const canGenerate = computed(() => Boolean(handData.value && referenceData.value))
+
+async function refreshQuota() {
+  try {
+    remainingQuota.value = (await getMembership()).remaining_quota
+  } catch {
+    // The submit endpoint still makes the authoritative quota check.
+  }
+}
+
+onMounted(() => { void refreshQuota() })
+watch(() => s.membershipOpen, (open) => { if (!open) void refreshQuota() })
+
+const resultNote = '即梦 AI · Seedream 4.0 · 生成图仅用于本次预览'
+
+const statusText = computed(() => {
+  if (status.value === 'submitted') return '已提交 · 等待即梦'
+  if (status.value === 'processing') return '即梦正在生成'
+  if (status.value === 'succeeded') return '上手图已生成'
+  if (status.value === 'failed') return '生成失败'
+  return ''
+})
+
+function stopTimers() {
+  if (pollTimer) clearInterval(pollTimer)
+  if (elapsedTimer) clearInterval(elapsedTimer)
+  pollTimer = null
+  elapsedTimer = null
+}
+
+function close() {
+  stopTimers()
+  app.closeAiTryOn()
+}
+
+function reset() {
+  stopTimers()
+  status.value = 'idle'
+  jobId.value = null
+  resultUrl.value = ''
+  errorMessage.value = ''
+  generating.value = false
+  saved.value = false
+  draftSaved.value = false
+  elapsed.value = 0
+}
+
+function pickImage(slot: Slot) {
+  uni.chooseImage({
+    count: 1,
+    sizeType: ['compressed'],
+    sourceType: ['album', 'camera'],
+    success: async (result) => {
+      const path = result.tempFilePaths?.[0]
+      if (!path) return
+      try {
+        const data = await imageToDataUrl(path)
+        if (slot === 'hand') {
+          handPath.value = path
+          handData.value = data
+          handPreview.value = path
+        } else {
+          referencePath.value = path
+          referenceData.value = data
+          referencePreview.value = path
+        }
+        errorMessage.value = ''
+      } catch (error) {
+        uni.showToast({ title: error instanceof Error ? error.message : '图片读取失败', icon: 'none' })
+      }
+    },
+  })
+}
+
+async function pollJob(id: number) {
+  try {
+    const job = await getAiTryonJob(id)
+    status.value = job.status
+    if (typeof job.remaining_quota === 'number') remainingQuota.value = job.remaining_quota
+    if (job.status === 'succeeded') {
+      resultUrl.value = job.result_url || ''
+      errorMessage.value = ''
+      stopTimers()
+      generating.value = false
+    } else if (job.status === 'failed') {
+      errorMessage.value = job.error_message || '即梦生成失败，请稍后重试'
+      stopTimers()
+      generating.value = false
+    }
+  } catch (error) {
+    // Keep polling through transient network failures.
+    if (error instanceof ApiError && error.status >= 400) {
+      errorMessage.value = error.message
+    }
+  }
+}
+
+async function generate() {
+  if (!canGenerate.value || generating.value || remainingQuota.value === 0) return
+  generating.value = true
+  errorMessage.value = ''
+  resultUrl.value = ''
+  saved.value = false
+  status.value = 'submitted'
+  elapsed.value = 0
+  stopTimers()
+  elapsedTimer = setInterval(() => {
+    elapsed.value += 1
+  }, 1000)
+  try {
+    const job = await createAiTryonJob({
+      hand_image: handData.value,
+      reference_image: referenceData.value,
+      prompt: prompt.value.trim(),
+      look_snapshot: {
+        name: s.currentLook.name,
+        shape: s.currentLook.shape,
+        nails: s.currentLook.hands,
+      },
+      shape: s.currentLook.shape,
+    })
+    jobId.value = job.id
+    status.value = job.status
+    if (typeof job.remaining_quota === 'number') remainingQuota.value = job.remaining_quota
+    pollTimer = setInterval(() => {
+      if (jobId.value) void pollJob(jobId.value)
+    }, 3000)
+    void pollJob(job.id)
+  } catch (error) {
+    status.value = 'failed'
+    generating.value = false
+    stopTimers()
+    errorMessage.value = error instanceof Error ? error.message : '提交生成任务失败'
+    if (error instanceof ApiError && error.status === 429) void refreshQuota()
+  }
+}
+
+async function saveResult() {
+  if (!jobId.value || saving.value || saved.value) return
+  saving.value = true
+  try {
+    const result = await saveAiTryonResult(jobId.value)
+    app.addSavedLook(mapRemoteLook(result.look, 'AI'))
+    saved.value = true
+    uni.showToast({ title: '已保存到我的作品', icon: 'none' })
+  } catch (error) {
+    uni.showToast({ title: error instanceof Error ? error.message : '保存失败', icon: 'none' })
+  } finally {
+    saving.value = false
+  }
+}
+
+function aiDraftPayload() {
+  const now = new Date()
+  const stamp = `${now.getMonth() + 1}月${now.getDate()}日`
+  return {
+    title: `AI 上手图 · ${stamp}`.slice(0, 80),
+    caption: prompt.value.trim() || '用 AI 把喜欢的款式穿戴到自己的手上。',
+    tags: ['AI一键穿戴', '美甲', s.currentLook.theme],
+  }
+}
+
+async function saveDraft() {
+  if (!jobId.value || savingDraft.value) return
+  savingDraft.value = true
+  try {
+    const draft = await app.saveAiTryonResultDraft(jobId.value, aiDraftPayload())
+    if (draft) draftSaved.value = true
+  } finally {
+    savingDraft.value = false
+  }
+}
+
+async function downloadResult() {
+  if (!jobId.value || downloading.value) return
+  downloading.value = true
+  try {
+    await saveImageToDevice({
+      url: tryonDownloadUrl(jobId.value),
+      filename: `jiayu-ai-${jobId.value}.jpg`,
+    })
+    uni.showToast({ title: '图片已保存', icon: 'none' })
+  } catch (error) {
+    uni.showToast({ title: error instanceof Error ? error.message : '下载失败', icon: 'none' })
+  } finally {
+    downloading.value = false
+  }
+}
+
+// 发布不再写死文案：先存草稿，再打开已回填的发布弹层，让用户自己改标题和正文
+async function publishResult() {
+  if (!jobId.value || publishing.value) return
+  publishing.value = true
+  try {
+    const draft = await app.saveAiTryonResultDraft(jobId.value, aiDraftPayload())
+    if (!draft) return
+    draftSaved.value = true
+    stopTimers()
+    app.closeAiTryOn()
+    app.openPublishDraft(draft.id)
+  } finally {
+    publishing.value = false
+  }
+}
+
+onUnmounted(stopTimers)
+</script>
+
+<style scoped>
+.tryon-quota {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 12px 0;
+  color: #735b48;
+  font-size: 13px;
+}
+
+.quota-link {
+  margin: 0 0 0 auto;
+  padding: 6px 12px;
+  border: 1px solid #e4d3c2;
+  border-radius: 18px;
+  background: #fff9f3;
+  color: #6e442d;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.quota-link::after {
+  border: 0;
+}
+
+.ai-wear-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  background: #f8f1e7;
+  color: #241b16;
+}
+.ai-wear-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(14px + env(safe-area-inset-top)) 20px 14px;
+  border-bottom: 1px solid rgba(59, 43, 34, 0.08);
+}
+.nav-back {
+  width: 38px;
+  height: 38px;
+  border: 1px solid rgba(59, 43, 34, 0.18);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+}
+.nav-copy { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.nav-kicker { font-size: 9px; letter-spacing: 0.24em; color: #9f8875; }
+.nav-title { font-family: 'Noto Serif SC', serif; font-size: 19px; letter-spacing: 0.08em; }
+.nav-spacer { width: 38px; }
+.ai-wear-body { flex: 1; height: 0; padding: 0 20px calc(28px + env(safe-area-inset-bottom)); box-sizing: border-box; }
+.ai-wear-heading { padding: 26px 0 20px; }
+.wear-kicker { display: block; font-size: 9px; letter-spacing: 0.23em; color: #b09072; }
+.wear-title { display: block; margin-top: 10px; font-family: 'Noto Serif SC', serif; font-size: 30px; line-height: 1.35; letter-spacing: -0.02em; }
+.wear-desc { display: block; margin-top: 12px; font-size: 12px; line-height: 1.8; color: #76665a; }
+.upload-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.upload-card {
+  position: relative;
+  height: 174px;
+  overflow: hidden;
+  border: 1px dashed rgba(91, 68, 53, 0.3);
+  border-radius: 22px;
+  background: rgba(255, 251, 244, 0.6);
+}
+.upload-card.filled { border-style: solid; border-color: rgba(91, 68, 53, 0.14); }
+.upload-preview { position: absolute; inset: 0; width: 100%; height: 100%; }
+.upload-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: #9e8773; }
+.upload-plus { width: 38px; height: 38px; border: 1px solid rgba(158, 135, 115, 0.4); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 20px; }
+.upload-label { font-size: 12px; letter-spacing: 0.08em; }
+.upload-number { position: absolute; top: 12px; left: 14px; font-family: Georgia, serif; font-size: 11px; letter-spacing: 0.1em; color: rgba(255, 250, 241, 0.9); z-index: 1; }
+.upload-overlay {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 26px 13px 12px;
+  background: linear-gradient(180deg, transparent, rgba(30, 22, 17, 0.62));
+  color: #fffaf1;
+}
+.upload-title { font-size: 13px; letter-spacing: 0.04em; }
+.upload-note { font-size: 9px; color: rgba(255, 250, 241, 0.7); }
+.upload-card:not(.filled) .upload-overlay {
+  background: linear-gradient(180deg, transparent, rgba(248, 241, 231, 0.96) 58%);
+  color: #5d493b;
+}
+.upload-card:not(.filled) .upload-note { color: #a38a73; }
+.upload-card:not(.filled) .upload-number { color: #b5a08f; }
+.wear-tips { display: flex; gap: 8px; align-items: flex-start; margin: 12px 2px 0; font-size: 10px; line-height: 1.65; color: #927b69; }
+.tip-dot { flex: none; width: 4px; height: 4px; margin-top: 6px; border-radius: 50%; background: #b09072; }
+.prompt-card { margin-top: 18px; padding: 14px 15px; border: 1px solid rgba(91, 68, 53, 0.12); border-radius: 18px; background: rgba(255, 251, 244, 0.6); }
+.prompt-label { display: block; font-size: 11px; color: #5c493d; }
+.prompt-optional { margin-left: 5px; color: #b5a08f; }
+.prompt-input { width: 100%; min-height: 36px; margin-top: 7px; font-size: 12px; line-height: 1.7; color: #35271f; }
+.prompt-placeholder { color: #b6a493; }
+.job-card { margin-top: 16px; padding: 15px 16px; border-radius: 18px; background: rgba(255, 251, 244, 0.72); border: 1px solid rgba(176, 144, 114, 0.18); }
+.job-card.failed { background: rgba(124, 61, 51, 0.06); border-color: rgba(124, 61, 51, 0.18); }
+.job-card.succeeded { background: rgba(141, 153, 130, 0.08); border-color: rgba(141, 153, 130, 0.22); }
+.job-top { display: flex; align-items: center; gap: 8px; }
+.job-status-dot { width: 6px; height: 6px; border-radius: 50%; background: #b09072; }
+.job-card.failed .job-status-dot { background: #a65b4d; }
+.job-card.succeeded .job-status-dot { background: #7f8f73; }
+.job-status { font-size: 12px; letter-spacing: 0.04em; }
+.job-time { margin-left: auto; font-family: Georgia, serif; font-size: 12px; color: #9d8672; }
+.job-track { height: 2px; margin-top: 12px; overflow: hidden; background: rgba(91, 68, 53, 0.1); }
+.job-track-fill { width: 42%; height: 100%; background: linear-gradient(90deg, #c6a57d, #8d9982); animation: job-progress 2.4s ease-in-out infinite; }
+.job-note, .job-error { display: block; margin-top: 11px; font-size: 11px; line-height: 1.65; color: #887361; }
+.job-error { color: #964e41; }
+.result-card { margin-top: 18px; overflow: hidden; border-radius: 26px; background: #ece2d4; }
+.result-image { display: block; width: 100%; }
+.result-caption { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px 16px; background: #fffaf2; }
+.result-kicker { font-size: 8px; letter-spacing: 0.22em; color: #b09072; }
+.result-note { font-size: 10px; color: #9b8674; }
+.result-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 14px; }
+.action-secondary, .action-primary { height: 46px; border-radius: 999px; font-size: 11px; line-height: 46px; }
+.action-secondary { border: 1px solid rgba(91, 68, 53, 0.2); background: transparent; color: #4e3d31; }
+.action-primary { background: #241b16; color: #fffaf1; }
+.generate-button {
+  width: 100%;
+  height: 64px;
+  margin-top: 18px;
+  padding: 0 20px;
+  border-radius: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  background: #241b16;
+  color: #fffaf1;
+}
+.generate-button[disabled] { opacity: 0.4; }
+.generate-button.ghost { justify-content: center; height: 50px; background: transparent; border: 1px solid rgba(91, 68, 53, 0.24); color: #4e3d31; font-size: 12px; }
+.generate-copy { display: flex; flex-direction: column; gap: 4px; }
+.generate-title { font-family: 'Noto Serif SC', serif; font-size: 17px; letter-spacing: 0.05em; }
+.generate-note { font-size: 9px; letter-spacing: 0.06em; color: rgba(255, 250, 241, 0.55); }
+.generate-arrow { font-size: 22px; color: #c6a57d; }
+.privacy-note { padding: 18px 2px 0; font-size: 9px; line-height: 1.7; color: #b09c8b; }
+@keyframes job-progress {
+  0% { transform: translateX(-110%); }
+  50% { transform: translateX(90%); }
+  100% { transform: translateX(220%); }
+}
+
+.nav-back,
+.nav-spacer {
+  width: 44px;
+}
+
+.nav-back {
+  height: 44px;
+}
+
+.wear-desc {
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.upload-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.upload-note,
+.wear-tips,
+.privacy-note {
+  font-size: 12px;
+}
+
+.wear-tips,
+.privacy-note,
+.result-note {
+  color: var(--app-muted, #735b48);
+}
+
+.prompt-input {
+  font-size: 16px;
+}
+
+@media (max-width: 360px) {
+  .ai-wear-body {
+    padding-inline: 14px;
+  }
+
+  .wear-title {
+    font-size: 25px;
+  }
+}
+
+/* #ifdef H5 */
+@media (min-width: 900px) {
+  .ai-wear-body {
+    width: 100%;
+    max-width: 720px;
+    margin-inline: auto;
+  }
+
+  .upload-card {
+    height: clamp(174px, 24vh, 230px);
+  }
+}
+/* #endif */
+</style>

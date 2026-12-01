@@ -1,0 +1,111 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from ..assistant_service import create_reply
+from ..config import settings
+from ..db import get_db
+from ..deps import get_current_user
+from ..models import AssistantMessage, AssistantThread, User
+from ..schemas import AssistantMessageRequest
+from ..serializers import iso
+
+router = APIRouter(prefix=settings.api_prefix, tags=["assistant"])
+
+
+def _message_payload(message: AssistantMessage) -> dict:
+    return {
+        "id": message.id,
+        "role": message.role,
+        "content": message.content,
+        "cards": message.cards or [],
+        "sources": message.sources or [],
+        "created_at": iso(message.created_at),
+    }
+
+
+@router.get("/assistant/threads")
+def list_threads(current: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    threads = (
+        db.query(AssistantThread)
+        .filter(AssistantThread.user_id == current.id, AssistantThread.status == "active")
+        .order_by(AssistantThread.updated_at.desc())
+        .limit(30)
+        .all()
+    )
+    payload = []
+    for thread in threads:
+        count = db.query(func.count(AssistantMessage.id)).filter(AssistantMessage.thread_id == thread.id).scalar() or 0
+        payload.append(
+            {
+                "id": thread.id,
+                "title": thread.title,
+                "message_count": int(count),
+                "created_at": iso(thread.created_at),
+                "updated_at": iso(thread.updated_at),
+            }
+        )
+    return {"threads": payload}
+
+
+@router.post("/assistant/threads", status_code=status.HTTP_201_CREATED)
+def create_thread(current: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    thread = AssistantThread(user_id=current.id, title="新的对话")
+    db.add(thread)
+    db.commit()
+    db.refresh(thread)
+    return {
+        "id": thread.id,
+        "title": thread.title,
+        "messages": [],
+        "created_at": iso(thread.created_at),
+    }
+
+
+@router.get("/assistant/threads/{thread_id}")
+def get_thread(thread_id: int, current: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    thread = db.get(AssistantThread, thread_id)
+    if not thread or thread.user_id != current.id:
+        raise HTTPException(status_code=404, detail="对话不存在")
+    messages = (
+        db.query(AssistantMessage)
+        .filter(AssistantMessage.thread_id == thread.id)
+        .order_by(AssistantMessage.created_at.asc(), AssistantMessage.id.asc())
+        .all()
+    )
+    return {
+        "id": thread.id,
+        "title": thread.title,
+        "created_at": iso(thread.created_at),
+        "messages": [_message_payload(message) for message in messages],
+    }
+
+
+@router.post("/assistant/threads/{thread_id}/messages")
+def send_message(
+    thread_id: int,
+    payload: AssistantMessageRequest,
+    current: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    thread = db.get(AssistantThread, thread_id)
+    if not thread or thread.user_id != current.id:
+        raise HTTPException(status_code=404, detail="对话不存在")
+    result = create_reply(db, thread, payload)
+    return {
+        "thread_id": thread.id,
+        "title": thread.title,
+        **result,
+    }
+
+
+@router.delete("/assistant/threads/{thread_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_thread(thread_id: int, current: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    thread = db.get(AssistantThread, thread_id)
+    if not thread or thread.user_id != current.id:
+        raise HTTPException(status_code=404, detail="对话不存在")
+    thread.status = "deleted"
+    db.commit()
+    return None

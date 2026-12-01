@@ -1,0 +1,98 @@
+:root {
+  --espresso: #211a15;
+  --espresso-soft: #2f241d;
+  --cream: #f6efe5;
+  --paper: #fbf6ee;
+  --paper-deep: #efe3d5;
+  --ink: #2c211a;
+  --muted: #705947;
+  --line: rgba(92, 67, 47, 0.13);
+  --gold: #b88655;
+  --gold-soft: #c9a67b;
+  --rose: #c7877e;
+  --sage: #7d8b6f;
+  --danger: #a3474a;
+  --shadow: 0 18px 50px rgba(66, 43, 26, 0.09);
+  font-family: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  color: var(--ink);
+  background: var(--cream);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  min-height: 100%;
+  height: 100%;
+}
+
+body {
+  background: var(--cream);
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #9d5e38;
+  outline-offset: 2px;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+::selection {
+  background: rgba(184, 134, 85, 0.25);
+}
+
+.serif {
+  font-family: 'Noto Serif SC', 'Songti SC', 'SimSun', serif;
+}
+
+.mono {
+  font-family: 'Manrope', 'Avenir Next', sans-serif;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(96, 70, 50, 0.2);
+  border-radius: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

@@ -1,0 +1,545 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy import func, or_
+from sqlalchemy.orm import Session
+
+from ..config import settings
+from ..db import get_db
+from ..deps import client_meta, get_current_admin
+from ..membership_service import active_order, utcnow
+from ..models import (
+    AdminUser,
+    AuditLog,
+    Color,
+    Comment,
+    Look,
+    MembershipOrder,
+    Post,
+    Report,
+    TryonJob,
+    User,
+)
+from ..schemas import (
+    AdminCommentPatch,
+    AdminLoginRequest,
+    AdminPostPatch,
+    AdminReportPatch,
+    AdminUserPatch,
+    ColorCreateRequest,
+    ColorUpdateRequest,
+)
+from ..security import create_access_token, verify_password
+from ..serializers import audit_public, iso, look_public, user_public
+
+router = APIRouter(prefix=f"{settings.api_prefix}/admin", tags=["admin"])
+
+
+def _audit(
+    db: Session,
+    admin: AdminUser,
+    request: Request,
+    action: str,
+    target_type: str = "",
+    target_id: str | int = "",
+    before: dict | None = None,
+    after: dict | None = None,
+) -> None:
+    ip, agent = client_meta(request)
+    db.add(
+        AuditLog(
+            admin_id=admin.id,
+            action=action,
+            target_type=target_type,
+            target_id=str(target_id),
+            before_json=before,
+            after_json=after,
+            ip=ip,
+            user_agent=agent[:500],
+        )
+    )
+
+
+@router.post("/auth/login")
+def admin_login(payload: AdminLoginRequest, request: Request, db: Session = Depends(get_db)):
+    admin = db.query(AdminUser).filter(AdminUser.username == payload.username).first()
+    if not admin or admin.status != "active" or not verify_password(payload.password, admin.password_hash):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="账号或密码错误")
+    admin.last_login_at = datetime.utcnow()
+    _audit(db, admin, request, "admin.login", "admin", admin.id)
+    db.commit()
+    return {
+        "access_token": create_access_token(admin.id, "admin"),
+        "token_type": "bearer",
+        "admin": {
+            "id": admin.id,
+            "username": admin.username,
+            "display_name": admin.display_name,
+        },
+    }
+
+
+@router.get("/me")
+def admin_me(admin: AdminUser = Depends(get_current_admin)):
+    return {
+        "id": admin.id,
+        "username": admin.username,
+        "display_name": admin.display_name,
+        "last_login_at": iso(admin.last_login_at),
+    }
+
+
+@router.get("/overview")
+def overview(admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
+    beijing = timezone(timedelta(hours=8))
+    today = datetime.now(beijing).replace(hour=0, minute=0, second=0, microsecond=0)
+    today = today.astimezone(UTC).replace(tzinfo=None)
+    tomorrow = today + timedelta(days=1)
+    jobs_today = TryonJob.created_at >= today, TryonJob.created_at < tomorrow
+    total_users = db.query(func.count(User.id)).filter(User.status != "deleted").scalar() or 0
+    new_users = db.query(func.count(User.id)).filter(User.created_at >= today, User.created_at < tomorrow).scalar() or 0
+    published_posts = db.query(func.count(Post.id)).filter(Post.status == "published", Post.visibility == "public").scalar() or 0
+    pending_reports = db.query(func.count(Report.id)).filter(Report.status == "pending").scalar() or 0
+    jobs = dict(db.query(TryonJob.status, func.count(TryonJob.id)).filter(*jobs_today).group_by(TryonJob.status).all())
+    index_pending = (
+        db.query(func.count(Post.id))
+        .filter(Post.status == "published", Post.embedding_status.in_(["pending", "failed"]))
+        .scalar()
+        or 0
+    )
+    index_done = (
+        db.query(func.count(Post.id))
+        .filter(Post.status == "published", Post.embedding_status == "indexed")
+        .scalar()
+        or 0
+    )
+    recent_logs = db.query(AuditLog).order_by(AuditLog.created_at.desc()).limit(6).all()
+    return {
+        "stats": {
+            "total_users": total_users,
+            "new_users_today": new_users,
+            "published_posts": published_posts,
+            "pending_reports": pending_reports,
+            "generations_today": sum(jobs.values()),
+            "generations_succeeded_today": jobs.get("succeeded", 0),
+            "generations_failed_today": jobs.get("failed", 0),
+            "index_pending": index_pending,
+            "index_done": index_done,
+        },
+        "recent_audits": [audit_public(log) for log in recent_logs],
+    }
+
+
+@router.get("/users")
+def list_users(
+    q: str | None = None,
+    user_status: str | None = Query(default=None, alias="status"),
+    limit: int = Query(default=30, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    admin: AdminUser = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    query = db.query(User)
+    if q:
+        like = f"%{q.strip()}%"
+        query = query.filter(or_(User.nickname.like(like), User.handle.like(like)))
+    if user_status:
+        query = query.filter(User.status == user_status)
+    total = query.count()
+    users = query.order_by(User.created_at.desc(), User.id.desc()).offset(offset).limit(limit).all()
+    result = []
+    for user in users:
+        public_posts = (
+            db.query(func.count(Post.id))
+            .filter(Post.user_id == user.id, Post.status == "published")
+            .scalar()
+            or 0
+        )
+        result.append(
+            {
+                **user_public(user),
+                "status": user.status,
+                "generation_quota": user.generation_quota,
+                "public_post_count": int(public_posts),
+            }
+        )
+    return {"users": result, "total": total}
+
+
+@router.get("/users/{user_id}/membership")
+def user_membership(user_id: int, admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    current = active_order(db, user_id, utcnow())
+    orders = db.query(MembershipOrder).filter_by(user_id=user_id).order_by(
+        MembershipOrder.created_at.desc(), MembershipOrder.id.desc()
+    ).limit(10).all()
+    return {
+        "free_remaining": user.generation_quota,
+        "member_remaining": current.remaining_tryons if current else 0,
+        "expires_at": iso(current.expires_at) if current else None,
+        "orders": [
+            {"id": order.id, "price_cents": order.price_cents, "paid_at": iso(order.paid_at),
+             "created_at": iso(order.created_at), "expires_at": iso(order.expires_at)}
+            for order in orders
+        ],
+    }
+
+
+@router.patch("/users/{user_id}")
+def patch_user(
+    user_id: int,
+    payload: AdminUserPatch,
+    request: Request,
+    admin: AdminUser = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    before = {"status": user.status, "generation_quota": user.generation_quota}
+    if payload.status is not None:
+        user.status = payload.status
+    if payload.generation_quota is not None:
+        user.generation_quota = payload.generation_quota
+    _audit(
+        db,
+        admin,
+        request,
+        "user.update",
+        "user",
+        user.id,
+        before=before,
+        after={"status": user.status, "generation_quota": user.generation_quota},
+    )
+    db.commit()
+    return {"ok": True, "user": {**user_public(user), "status": user.status, "generation_quota": user.generation_quota}}
+
+
+@router.get("/posts")
+def list_posts(
+    q: str | None = None,
+    post_status: str | None = Query(default=None, alias="status"),
+    limit: int = Query(default=30, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    admin: AdminUser = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    query = db.query(Post).filter(Post.status != "draft")
+    if q:
+        like = f"%{q.strip()}%"
+        query = query.filter(or_(Post.title.like(like), Post.caption.like(like)))
+    if post_status:
+        query = query.filter(Post.status == post_status)
+    total = query.count()
+    posts = query.order_by(Post.created_at.desc(), Post.id.desc()).offset(offset).limit(limit).all()
+    result = []
+    for post in posts:
+        author = db.get(User, post.user_id)
+        look = db.get(Look, post.look_id)
+        comments = db.query(func.count(Comment.id)).filter(Comment.post_id == post.id).scalar() or 0
+        result.append(
+            {
+                "id": post.id,
+                "title": post.title,
+                "caption": post.caption,
+                "cover_url": post.cover_url or next(iter(post.images or []), None),
+                "tags": post.tags or [],
+                "status": post.status,
+                "featured": post.featured,
+                "like_count": post.like_count,
+                "comment_count": int(comments),
+                "embedding_status": post.embedding_status,
+                "author": user_public(author) if author else None,
+                "look": look_public(look) if look else None,
+                "created_at": iso(post.created_at),
+            }
+        )
+    return {"posts": result, "total": total}
+
+
+def _review_post(db: Session, post: Post | None) -> dict | None:
+    if not post:
+        return None
+    author = db.get(User, post.user_id)
+    return {
+        "id": post.id, "title": post.title, "caption": post.caption, "status": post.status,
+        "images": post.images or ([post.cover_url] if post.cover_url else []),
+        "author": user_public(author) if author else None,
+    }
+
+
+@router.get("/posts/{post_id}")
+def review_post(post_id: int, admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
+    post = _review_post(db, db.get(Post, post_id))
+    if post is None:
+        raise HTTPException(status_code=404, detail="作品不存在")
+    return post
+
+
+@router.patch("/posts/{post_id}")
+def patch_post(
+    post_id: int,
+    payload: AdminPostPatch,
+    request: Request,
+    admin: AdminUser = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    post = db.get(Post, post_id)
+    if not post:
+        raise HTTPException(status_code=404, detail="作品不存在")
+    before = {"status": post.status, "featured": post.featured}
+    if payload.status is not None:
+        post.status = payload.status
+        if payload.status != "published":
+            post.embedding_status = "hidden"
+        elif post.embedding_status == "hidden":
+            post.embedding_status = "pending"
+    if payload.featured is not None:
+        post.featured = payload.featured
+    _audit(
+        db,
+        admin,
+        request,
+        "post.update",
+        "post",
+        post.id,
+        before=before,
+        after={"status": post.status, "featured": post.featured},
+    )
+    db.commit()
+    return {"ok": True, "id": post.id, "status": post.status, "featured": post.featured,
+            "embedding_status": post.embedding_status}
+
+
+@router.get("/comments")
+def list_comments(
+    comment_status: str | None = Query(default=None, alias="status"),
+    limit: int = Query(default=40, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    admin: AdminUser = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    query = db.query(Comment)
+    if comment_status:
+        query = query.filter(Comment.status == comment_status)
+    total = query.count()
+    comments = query.order_by(Comment.created_at.desc(), Comment.id.desc()).offset(offset).limit(limit).all()
+    result = []
+    for comment in comments:
+        user = db.get(User, comment.user_id)
+        post = db.get(Post, comment.post_id)
+        result.append(
+            {
+                "id": comment.id,
+                "content": comment.content,
+                "status": comment.status,
+                "author": user_public(user) if user else None,
+                "post_id": comment.post_id,
+                "post_title": post.title if post else "",
+                "created_at": iso(comment.created_at),
+            }
+        )
+    return {"comments": result, "total": total}
+
+
+@router.patch("/comments/{comment_id}")
+def patch_comment(
+    comment_id: int,
+    payload: AdminCommentPatch,
+    request: Request,
+    admin: AdminUser = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    comment = db.get(Comment, comment_id)
+    if not comment:
+        raise HTTPException(status_code=404, detail="评论不存在")
+    before = {"status": comment.status}
+    comment.status = payload.status
+    _audit(db, admin, request, "comment.update", "comment", comment.id, before=before, after={"status": comment.status})
+    db.commit()
+    return {"ok": True, "id": comment.id, "status": comment.status}
+
+
+@router.get("/reports")
+def list_reports(
+    report_status: str | None = Query(default=None, alias="status"),
+    limit: int = Query(default=40, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    admin: AdminUser = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    query = db.query(Report)
+    if report_status:
+        query = query.filter(Report.status == report_status)
+    total = query.count()
+    reports = query.order_by(Report.created_at.desc(), Report.id.desc()).offset(offset).limit(limit).all()
+    result = []
+    for report in reports:
+        reporter = db.get(User, report.reporter_user_id)
+        result.append(
+            {
+                "id": report.id,
+                "target_type": report.target_type,
+                "target_id": report.target_id,
+                "reason": report.reason,
+                "status": report.status,
+                "reporter": user_public(reporter) if reporter else None,
+                "created_at": iso(report.created_at),
+            }
+        )
+    return {"reports": result, "total": total}
+
+
+def _report_target(db: Session, report: Report, *, lock: bool = False) -> Post | Comment | None:
+    if report.target_type == "post":
+        return db.get(Post, report.target_id, with_for_update=lock)
+    if report.target_type == "comment":
+        return db.get(Comment, report.target_id, with_for_update=lock)
+    return None
+
+
+@router.get("/reports/{report_id}")
+def review_report(report_id: int, admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
+    report = db.get(Report, report_id)
+    if not report:
+        raise HTTPException(status_code=404, detail="举报不存在")
+    target = _report_target(db, report)
+    comment = target if isinstance(target, Comment) else None
+    post = db.get(Post, comment.post_id) if comment else target
+    latest = db.query(AuditLog).filter_by(target_type="report", target_id=str(report_id), action="report.update").order_by(
+        AuditLog.id.desc()
+    ).first()
+    return {
+        "post": _review_post(db, post),
+        "comment": {"id": comment.id, "content": comment.content, "status": comment.status} if comment else None,
+        "has_target": target is not None,
+        "note": (audit_public(latest).get("after") or {}).get("note", "") if latest else "",
+    }
+
+
+@router.patch("/reports/{report_id}")
+def patch_report(
+    report_id: int,
+    payload: AdminReportPatch,
+    request: Request,
+    admin: AdminUser = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    report = db.get(Report, report_id, with_for_update=True)
+    if not report:
+        raise HTTPException(status_code=404, detail="举报不存在")
+    before = {"status": report.status}
+    if report.status != "pending" and (payload.hide_target or payload.status != "pending"):
+        raise HTTPException(status_code=409, detail="举报已处理，请刷新")
+    if payload.hide_target:
+        if payload.status != "resolved":
+            raise HTTPException(status_code=422, detail="下架内容时需将举报标为已处理")
+        target = _report_target(db, report, lock=True)
+        if not target or target.status == "deleted":
+            raise HTTPException(status_code=409, detail="举报对象不可下架")
+        previous = {"status": target.status}
+        target.status = "hidden"
+        if isinstance(target, Post):
+            target.embedding_status = "hidden"
+        _audit(db, admin, request, f"{report.target_type}.update", report.target_type, report.target_id,
+               before=previous, after={"status": "hidden", "report_id": report.id})
+    report.status = payload.status
+    report.handled_at = utcnow() if payload.status != "pending" else None
+    _audit(db, admin, request, "report.update", "report", report.id, before=before,
+           after={"status": report.status, "note": payload.note.strip(), "hide_target": payload.hide_target})
+    db.commit()
+    return {"ok": True, "id": report.id, "status": report.status}
+
+
+@router.get("/colors")
+def admin_colors(admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
+    colors = db.query(Color).order_by(Color.sort_order, Color.id).all()
+    return {
+        "colors": [
+            {
+                "id": color.id,
+                "brand": color.brand,
+                "code": color.code,
+                "name": color.name,
+                "hex": color.hex,
+                "color_family": color.color_family,
+                "finish": color.finish,
+                "status": color.status,
+                "sort_order": color.sort_order,
+                "is_new": bool(color.is_new),
+                "updated_at": iso(color.updated_at),
+            }
+            for color in colors
+        ]
+    }
+
+
+@router.post("/colors", status_code=status.HTTP_201_CREATED)
+def create_color(
+    payload: ColorCreateRequest,
+    request: Request,
+    admin: AdminUser = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    if db.query(Color).filter(Color.code == payload.code).first():
+        raise HTTPException(status_code=409, detail="色号已存在")
+    color = Color(**payload.model_dump())
+    db.add(color)
+    db.flush()
+    _audit(db, admin, request, "color.create", "color", color.id, after=payload.model_dump())
+    db.commit()
+    db.refresh(color)
+    return {"ok": True, "id": color.id}
+
+
+@router.patch("/colors/{color_id}")
+def update_color(
+    color_id: int,
+    payload: ColorUpdateRequest,
+    request: Request,
+    admin: AdminUser = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    color = db.get(Color, color_id)
+    if not color:
+        raise HTTPException(status_code=404, detail="颜色不存在")
+    updates = payload.model_dump(exclude_unset=True, exclude_none=True)
+    before = {key: getattr(color, key) for key in updates.keys()}
+    for key, value in updates.items():
+        setattr(color, key, value)
+    _audit(db, admin, request, "color.update", "color", color.id, before=before, after=updates)
+    db.commit()
+    return {"ok": True, "id": color.id}
+
+
+@router.post("/index/rebuild")
+def rebuild_index(
+    request: Request,
+    admin: AdminUser = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    posts = db.query(Post).filter(Post.status == "published").all()
+    now = datetime.utcnow()
+    for post in posts:
+        post.embedding_status = "indexed"
+        post.indexed_at = now
+    _audit(db, admin, request, "index.rebuild", "index", "community_posts", after={"count": len(posts)})
+    db.commit()
+    return {"ok": True, "indexed": len(posts), "indexed_at": iso(now), "mode": "local-demo"}
+
+
+@router.get("/audit-logs")
+def audit_logs(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    admin: AdminUser = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    query = db.query(AuditLog)
+    total = query.count()
+    logs = query.order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).offset(offset).limit(limit).all()
+    return {"logs": [audit_public(log) for log in logs], "total": total}

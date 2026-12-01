@@ -1,0 +1,261 @@
+from __future__ import annotations
+
+import mimetypes
+import uuid
+from datetime import datetime
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi.responses import FileResponse
+from sqlalchemy.orm import Session
+
+from ..ai_tryon_service import (
+    _local_path,
+    public_media_url,
+    run_ai_tryon_job,
+    save_input_image,
+)
+from ..config import settings
+from ..db import get_db
+from ..deps import get_current_user
+from ..membership_service import charge_tryon_quota, remaining_tryons
+from ..models import Look, Post, PostDraft, TryonJob, User
+from ..schemas import AiTryonCreateRequest, AiTryonPublishRequest, TryonDraftRequest
+from ..serializers import iso, look_public, post_public
+from .post_drafts import DRAFT_LIMIT, _draft_public
+
+router = APIRouter(prefix="/api/v1/ai-tryon", tags=["ai-tryon"])
+
+
+def _job_view(job: TryonJob) -> dict:
+    return {
+        "id": job.id,
+        "status": job.status,
+        "provider": job.provider,
+        "error_message": job.error_message,
+        "result_url": public_media_url(job.result_asset_url),
+        "created_at": iso(job.created_at),
+        "finished_at": iso(job.finished_at),
+    }
+
+
+def _owned_job(db: Session, user: User, job_id: int) -> TryonJob:
+    job = db.get(TryonJob, job_id)
+    if not job or job.user_id != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="生成任务不存在")
+    return job
+
+
+@router.post("/jobs", status_code=status.HTTP_201_CREATED)
+def create_ai_tryon_job(
+    payload: AiTryonCreateRequest,
+    background_tasks: BackgroundTasks,
+    current: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not settings.jimeng_api_key:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="服务端未配置 JIMENG_API_KEY")
+    if remaining_tryons(db, current) <= 0:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="AI 试戴次数已用完，可前往会员中心")
+
+    token = uuid.uuid4().hex
+    hand_url = None
+    try:
+        hand_url, _, _ = save_input_image(current.id, token, "hand", payload.hand_image)
+        reference_url, _, _ = save_input_image(current.id, token, "reference", payload.reference_image)
+    except ValueError as exc:
+        if hand_url:
+            _local_path(hand_url).unlink(missing_ok=True)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    job = TryonJob(
+        user_id=current.id,
+        hand_asset_url=hand_url,
+        reference_asset_url=reference_url,
+        look_snapshot=payload.look_snapshot,
+        fidelity_settings={"prompt": payload.prompt, "shape": payload.shape},
+        status="submitted",
+        provider="jimeng",
+    )
+    try:
+        balance = charge_tryon_quota(db, current, job)
+    except HTTPException:
+        db.rollback()
+        _local_path(hand_url).unlink(missing_ok=True)
+        _local_path(reference_url).unlink(missing_ok=True)
+        raise
+    db.commit()
+    db.refresh(job)
+    background_tasks.add_task(run_ai_tryon_job, job.id)
+    return {
+        **_job_view(job),
+        "remaining_quota": balance,
+        "note": "已提交即梦 Seedream 4.0（Ark），生成通常需要 20–60 秒。",
+    }
+
+
+@router.get("/jobs/{job_id}")
+def get_ai_tryon_job(
+    job_id: int,
+    current: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    job = _owned_job(db, current, job_id)
+    return {**_job_view(job), "remaining_quota": remaining_tryons(db, current)}
+
+
+@router.get("/jobs")
+def list_ai_tryon_jobs(current: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    jobs = (
+        db.query(TryonJob)
+        .filter(TryonJob.user_id == current.id)
+        .order_by(TryonJob.created_at.desc())
+        .limit(20)
+        .all()
+    )
+    return {"jobs": [_job_view(job) for job in jobs], "remaining_quota": remaining_tryons(db, current)}
+
+
+def _create_look(db: Session, user: User, job: TryonJob, title: str) -> Look:
+    snapshot = job.look_snapshot or {}
+    look = Look(
+        user_id=user.id,
+        name=title[:80],
+        subtitle="即梦 AI · Seedream 4.0 · AI 上手图",
+        shape=str((job.fidelity_settings or {}).get("shape") or "almond"),
+        nails=(snapshot.get("nails") if isinstance(snapshot, dict) else None) or {},
+        cover_url=public_media_url(job.result_asset_url),
+        status="draft",
+        source="ai-tryon",
+    )
+    db.add(look)
+    db.flush()
+    return look
+
+
+@router.post("/jobs/{job_id}/save")
+def save_ai_tryon_result(
+    job_id: int,
+    current: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    job = _owned_job(db, current, job_id)
+    if job.status != "succeeded" or not job.result_asset_url:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="结果尚未生成完成")
+    title = f"AI 上手图 · {datetime.now().strftime('%m月%d日')}"
+    look = _create_look(db, current, job, title)
+    db.commit()
+    db.refresh(look)
+    return {"ok": True, "look": look_public(look), "look_id": look.id, "cover_url": look.cover_url}
+
+
+@router.post("/jobs/{job_id}/publish")
+def publish_ai_tryon_result(
+    job_id: int,
+    payload: AiTryonPublishRequest,
+    current: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    job = _owned_job(db, current, job_id)
+    if job.status != "succeeded" or not job.result_asset_url:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="结果尚未生成完成")
+    look = _create_look(db, current, job, payload.title)
+    look.status = "published"
+    post = Post(
+        user_id=current.id,
+        look_id=look.id,
+        title=payload.title[:80],
+        caption=payload.caption,
+        tags=payload.tags[:8],
+        cover_url=public_media_url(job.result_asset_url),
+        images=[public_media_url(job.result_asset_url)],
+        status="published",
+        visibility="public",
+        embedding_status="pending",
+    )
+    db.add(post)
+    db.commit()
+    db.refresh(post)
+    return {
+        "ok": True,
+        "post": post_public(post, current, look, liked=False, favorited=False, comments=0),
+        "look_id": look.id,
+    }
+
+
+@router.post("/jobs/{job_id}/draft", status_code=status.HTTP_201_CREATED)
+def save_ai_tryon_draft(
+    job_id: int,
+    payload: TryonDraftRequest,
+    current: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """把 AI 上手图存进发布草稿箱，稍后再补文案发布。"""
+    job = _owned_job(db, current, job_id)
+    if job.status != "succeeded" or not job.result_asset_url:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="结果尚未生成完成")
+    image_url = public_media_url(job.result_asset_url)
+    title = payload.title.strip() or f"AI 上手图 · {datetime.now().strftime('%m月%d日')}"
+
+    existing = (
+        db.query(PostDraft)
+        .filter(PostDraft.user_id == current.id, PostDraft.ai_job_id == job.id)
+        .first()
+    )
+    if existing:
+        existing.images = [image_url]
+        existing.title = title[:80]
+        if payload.caption.strip():
+            existing.caption = payload.caption.strip()
+        if payload.tags:
+            existing.tags = [tag.strip() for tag in payload.tags if tag.strip()][:8]
+        existing.updated_at = datetime.utcnow()
+        db.commit()
+        db.refresh(existing)
+        return {"draft": _draft_public(db, existing), "created": False}
+
+    total = db.query(PostDraft).filter(PostDraft.user_id == current.id).count()
+    if total >= DRAFT_LIMIT:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"草稿箱已满（最多 {DRAFT_LIMIT} 条），先清理一些再存吧",
+        )
+
+    draft = PostDraft(
+        user_id=current.id,
+        title=title[:80],
+        caption=payload.caption.strip(),
+        tags=[tag.strip() for tag in payload.tags if tag.strip()][:8],
+        images=[image_url],
+        ai_job_id=job.id,
+        source="ai-tryon",
+    )
+    db.add(draft)
+    db.commit()
+    db.refresh(draft)
+    return {"draft": _draft_public(db, draft), "created": True}
+
+
+@router.get("/jobs/{job_id}/download")
+def download_ai_tryon_result(
+    job_id: int,
+    inline: bool = False,
+    current: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """下载本人的生成图；默认作为附件，inline=1 时内联预览。"""
+    job = _owned_job(db, current, job_id)
+    if job.status != "succeeded" or not job.result_asset_url:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="结果尚未生成完成")
+    path = _local_path(job.result_asset_url)
+    if not path.exists():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="结果文件已不存在")
+    suffix = path.suffix or ".jpg"
+    media_type = mimetypes.guess_type(path.name)[0] or "image/jpeg"
+    stamp = (job.finished_at or job.created_at or datetime.utcnow()).strftime("%Y%m%d")
+    filename = f"jiayu-ai-{stamp}-{job.id}{suffix}"
+    return FileResponse(
+        path,
+        media_type=media_type,
+        filename=filename,
+        content_disposition_type="inline" if inline else "attachment",
+    )

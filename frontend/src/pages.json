@@ -1,0 +1,30 @@
+{
+  "pages": [
+    {
+      "path": "pages/index/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "甲语 NAILTALE",
+        "disableScroll": true
+      }
+    },
+    {
+      "path": "pages/about/index",
+      "style": {
+        "navigationStyle": "default",
+        "navigationBarTitleText": "关于甲语",
+        "navigationBarTextStyle": "black",
+        "navigationBarBackgroundColor": "#f8f1e7",
+        "backgroundColor": "#f8f1e7"
+      }
+    }
+  ],
+  "globalStyle": {
+    "navigationStyle": "custom",
+    "navigationBarTextStyle": "white",
+    "navigationBarTitleText": "甲语 NAILTALE",
+    "navigationBarBackgroundColor": "#17120F",
+    "backgroundColor": "#17120F",
+    "backgroundTextStyle": "dark"
+  }
+}

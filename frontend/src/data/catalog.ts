@@ -1,0 +1,191 @@
+import type { DecorId, Finish, NailShape, Polish, SkinToneId } from '../types'
+
+export const FINISH_ORDER: Finish[] = ['gloss', 'cat', 'matte', 'french', 'chrome', 'pearl', 'glitter']
+
+export const FINISH_META: Record<Finish, { label: string; hint: string }> = {
+  gloss: { label: '亮面', hint: '通透光泽' },
+  cat: { label: '猫眼', hint: '磁光流线' },
+  matte: { label: '磨砂', hint: '绒雾质感' },
+  french: { label: '法式', hint: '柔和微笑线' },
+  chrome: { label: '镜面', hint: '金属偏光' },
+  pearl: { label: '贝母', hint: '珠光云母' },
+  glitter: { label: '碎钻', hint: '细闪星河' },
+}
+
+export const SHAPE_META: Record<NailShape, { label: string; note: string }> = {
+  almond: { label: '杏仁', note: '显手长' },
+  squoval: { label: '方圆', note: '自然耐看' },
+  square: { label: '方形', note: '利落时髦' },
+  coffin: { label: '芭蕾', note: '轻盈修长' },
+}
+
+export const SHAPE_ORDER: NailShape[] = ['almond', 'squoval', 'square', 'coffin']
+
+export const DECOR_META: Record<DecorId, string> = {
+  none: '无',
+  pearl: '珍珠',
+  gold: '金箔',
+  star: '星芒',
+  line: '线条',
+}
+
+
+export const COLOR_FAMILY_ORDER = ['all', 'nude', 'rose', 'red', 'caramel', 'earth', 'cool', 'green', 'dark', 'special']
+
+export const COLOR_FAMILY_LABEL: Record<string, string> = {
+  all: '全部',
+  nude: '裸色',
+  rose: '玫瑰',
+  red: '红色',
+  caramel: '焦糖',
+  earth: '大地',
+  cool: '冷调',
+  green: '绿色',
+  dark: '深色',
+  special: '特别',
+}
+
+export const NEW_COLORS: Polish[] = [
+  { id: 'nude-05', code: 'AY-N05', name: '透裸樱粉', family: 'nude', hex: '#E6BDB1', finish: 'gloss' },
+  { id: 'nude-06', code: 'AY-N06', name: '瓷白贝母', family: 'nude', hex: '#F4E9DA', finish: 'pearl' },
+  { id: 'nude-07', code: 'AY-N07', name: '裸杏果冻', family: 'nude', hex: '#DDAF98', finish: 'gloss' },
+  { id: 'nude-08', code: 'AY-N08', name: '柔雾粉米', family: 'nude', hex: '#DCC3B7', finish: 'matte' },
+  { id: 'rose-05', code: 'AY-R15', name: '蔷薇豆沙', family: 'rose', hex: '#BB8389', finish: 'gloss' },
+  { id: 'rose-06', code: 'AY-R16', name: '荔枝薄粉', family: 'rose', hex: '#EBC9CE', finish: 'pearl' },
+  { id: 'rose-07', code: 'AY-R17', name: '灰粉芍药', family: 'rose', hex: '#B5909B', finish: 'matte' },
+  { id: 'red-05', code: 'AY-D25', name: '酒红猫眼', family: 'red', hex: '#73283E', finish: 'cat' },
+  { id: 'red-06', code: 'AY-D26', name: '红醋栗', family: 'red', hex: '#AD4552', finish: 'gloss' },
+  { id: 'cool-05', code: 'AY-L55', name: '灰紫丁香', family: 'cool', hex: '#B5A6BD', finish: 'matte' },
+  { id: 'cool-06', code: 'AY-L56', name: '浅藤紫', family: 'cool', hex: '#CDBCD7', finish: 'pearl' },
+  { id: 'cool-07', code: 'AY-L57', name: '雨后蓝灰', family: 'cool', hex: '#8298AA', finish: 'gloss' },
+  { id: 'cool-08', code: 'AY-L58', name: '烟青瓷', family: 'cool', hex: '#96B4B5', finish: 'cat' },
+  { id: 'green-04', code: 'AY-G64', name: '雾青玉', family: 'green', hex: '#ADC5B4', finish: 'gloss' },
+  { id: 'green-05', code: 'AY-G65', name: '桉叶灰绿', family: 'green', hex: '#84998F', finish: 'matte' },
+  { id: 'green-06', code: 'AY-G66', name: '深海松石', family: 'green', hex: '#4D7779', finish: 'cat' },
+  { id: 'caramel-05', code: 'AY-C35', name: '淡茶冻', family: 'caramel', hex: '#D3A080', finish: 'gloss' },
+  { id: 'earth-05', code: 'AY-E45', name: '灰褐绒', family: 'earth', hex: '#9C8C87', finish: 'matte' },
+  { id: 'dark-04', code: 'AY-K74', name: '暮紫梅', family: 'dark', hex: '#57415E', finish: 'gloss' },
+  { id: 'special-05', code: 'AY-S85', name: '冰莓细闪', family: 'special', hex: '#BE95AB', finish: 'glitter' },
+]
+
+export const COLORS: Polish[] = [
+  { id: 'nude-01', code: 'AY-N01', name: '奶油杏仁', family: 'nude', hex: '#E8D2BE', finish: 'gloss' },
+  { id: 'nude-02', code: 'AY-N02', name: '燕麦拿铁', family: 'nude', hex: '#D5BBA4', finish: 'gloss' },
+  { id: 'nude-03', code: 'AY-N03', name: '雾光米白', family: 'nude', hex: '#F1E5D8', finish: 'pearl' },
+  { id: 'nude-04', code: 'AY-N04', name: '软杏法式', family: 'nude', hex: '#E6CCB7', finish: 'french' },
+  { id: 'rose-01', code: 'AY-R11', name: '晨雾玫瑰', family: 'rose', hex: '#E1B5B1', finish: 'gloss' },
+  { id: 'rose-02', code: 'AY-R12', name: '干枯玫瑰', family: 'rose', hex: '#C78F8C', finish: 'matte' },
+  { id: 'rose-03', code: 'AY-R13', name: '蜜桃冻', family: 'rose', hex: '#E9B6AA', finish: 'glitter' },
+  { id: 'rose-04', code: 'AY-R14', name: '烟粉贝母', family: 'rose', hex: '#D8B7B4', finish: 'pearl' },
+  { id: 'red-01', code: 'AY-D21', name: '勃艮第', family: 'red', hex: '#792D39', finish: 'gloss' },
+  { id: 'red-02', code: 'AY-D22', name: '黑樱桃', family: 'red', hex: '#58212B', finish: 'chrome' },
+  { id: 'red-03', code: 'AY-D23', name: '石榴红', family: 'red', hex: '#A33B47', finish: 'gloss' },
+  { id: 'red-04', code: 'AY-D24', name: '丝绒酒红', family: 'red', hex: '#6A2531', finish: 'matte' },
+  { id: 'caramel-01', code: 'AY-C31', name: '焦糖流沙', family: 'caramel', hex: '#B77955', finish: 'cat' },
+  { id: 'caramel-02', code: 'AY-C32', name: '栗棕拿铁', family: 'caramel', hex: '#966044', finish: 'gloss' },
+  { id: 'caramel-03', code: 'AY-C33', name: '蜜糖琥珀', family: 'caramel', hex: '#C79168', finish: 'pearl' },
+  { id: 'caramel-04', code: 'AY-C34', name: '太妃糖', family: 'caramel', hex: '#A96F4F', finish: 'glitter' },
+  { id: 'earth-01', code: 'AY-E41', name: '榛果可可', family: 'earth', hex: '#866B55', finish: 'matte' },
+  { id: 'earth-02', code: 'AY-E42', name: '深焙咖啡', family: 'earth', hex: '#5B4638', finish: 'gloss' },
+  { id: 'earth-03', code: 'AY-E43', name: '亚麻燕麦', family: 'earth', hex: '#B39A7D', finish: 'matte' },
+  { id: 'earth-04', code: 'AY-E44', name: '琥珀石', family: 'earth', hex: '#9A6A45', finish: 'pearl' },
+  { id: 'cool-01', code: 'AY-L51', name: '海盐灰', family: 'cool', hex: '#9AA8AE', finish: 'chrome' },
+  { id: 'cool-02', code: 'AY-L52', name: '雾蓝', family: 'cool', hex: '#B7C5CB', finish: 'pearl' },
+  { id: 'cool-03', code: 'AY-L53', name: '冰晶银', family: 'cool', hex: '#D7DDE0', finish: 'chrome' },
+  { id: 'cool-04', code: 'AY-L54', name: '月影', family: 'cool', hex: '#7C8992', finish: 'cat' },
+  { id: 'green-01', code: 'AY-G61', name: '苔原来信', family: 'green', hex: '#7C8A6E', finish: 'matte' },
+  { id: 'green-02', code: 'AY-G62', name: '冷杉', family: 'green', hex: '#586952', finish: 'gloss' },
+  { id: 'green-03', code: 'AY-G63', name: '鼠尾草', family: 'green', hex: '#A6B195', finish: 'matte' },
+  { id: 'dark-01', code: 'AY-K71', name: '黑巧', family: 'dark', hex: '#342A28', finish: 'gloss' },
+  { id: 'dark-02', code: 'AY-K72', name: '墨紫', family: 'dark', hex: '#4E3945', finish: 'cat' },
+  { id: 'dark-03', code: 'AY-K73', name: '夜航蓝', family: 'dark', hex: '#273039', finish: 'chrome' },
+  { id: 'special-01', code: 'AY-S81', name: '香槟金', family: 'special', hex: '#C6A576', finish: 'chrome' },
+  { id: 'special-02', code: 'AY-S82', name: '月光金', family: 'special', hex: '#D9C5A6', finish: 'pearl' },
+  { id: 'special-03', code: 'AY-S83', name: '人鱼泪', family: 'special', hex: '#D9BCC0', finish: 'pearl' },
+  { id: 'special-04', code: 'AY-S84', name: '烟紫猫眼', family: 'special', hex: '#816374', finish: 'cat' },
+  ...NEW_COLORS,
+]
+
+export const COLOR_MAP: Record<string, Polish> = Object.fromEntries(COLORS.map((c) => [c.id, c]))
+
+export const SKIN_TONES: Array<{ id: SkinToneId; label: string; image: string; dot: string }> = [
+  { id: 'porcelain', label: '瓷白', image: '/static/hand-porcelain.png', dot: '#E7C4AC' },
+  { id: 'honey', label: '暖蜜', image: '/static/hand-honey.png', dot: '#D3A17C' },
+  { id: 'amber', label: '琥珀', image: '/static/hand-amber.png', dot: '#A96D4D' },
+]
+
+export interface ArtTheme {
+  bg: string
+  ink: string
+  muted: string
+  accent: string
+  halo: string
+  label: string
+}
+
+export const ART_THEMES: Record<string, ArtTheme> = {
+  sand: {
+    bg: 'linear-gradient(148deg, #F0E2D2 0%, #E2CBB6 52%, #D2B69F 100%)',
+    ink: '#3E2C22',
+    muted: 'rgba(62, 44, 34, .55)',
+    accent: '#9F6B45',
+    halo: 'rgba(255, 249, 240, .45)',
+    label: 'CARAMEL STUDY',
+  },
+  blush: {
+    bg: 'linear-gradient(145deg, #F5E7DF 0%, #EACFC5 52%, #DDB7AD 100%)',
+    ink: '#472F2B',
+    muted: 'rgba(71, 47, 43, .55)',
+    accent: '#A86C62',
+    halo: 'rgba(255, 249, 242, .5)',
+    label: 'CREAM BLUSH',
+  },
+  cocoa: {
+    bg: 'linear-gradient(145deg, #4B3832 0%, #33251F 56%, #241A15 100%)',
+    ink: '#F6EBDD',
+    muted: 'rgba(246, 235, 221, .5)',
+    accent: '#D6B281',
+    halo: 'rgba(218, 189, 150, .16)',
+    label: 'BITTER SWEET',
+  },
+  ice: {
+    bg: 'linear-gradient(145deg, #EDF1F2 0%, #D8E1E4 50%, #BECBD0 100%)',
+    ink: '#2C3A40',
+    muted: 'rgba(44, 58, 64, .5)',
+    accent: '#6E858E',
+    halo: 'rgba(255, 255, 255, .55)',
+    label: 'SEA SALT',
+  },
+  sage: {
+    bg: 'linear-gradient(145deg, #E5E6D9 0%, #CFD3BD 52%, #B8BFA5 100%)',
+    ink: '#38402F',
+    muted: 'rgba(56, 64, 47, .52)',
+    accent: '#6D7A5C',
+    halo: 'rgba(250, 249, 239, .42)',
+    label: 'GARDEN LETTER',
+  },
+  wine: {
+    bg: 'linear-gradient(145deg, #5D2B34 0%, #401F27 55%, #2B151B 100%)',
+    ink: '#F4E6DA',
+    muted: 'rgba(244, 230, 218, .52)',
+    accent: '#C89B78',
+    halo: 'rgba(206, 158, 120, .18)',
+    label: 'VELVET NIGHT',
+  },
+  lavender: {
+    bg: 'linear-gradient(145deg, #EEE8E8 0%, #DDD3D8 50%, #C6B8BF 100%)',
+    ink: '#3A3034',
+    muted: 'rgba(58, 48, 52, .5)',
+    accent: '#8C707B',
+    halo: 'rgba(255, 251, 248, .45)',
+    label: 'SOFT FOCUS',
+  },
+  porcelain: {
+    bg: 'linear-gradient(145deg, #F8F0E6 0%, #EADCCB 52%, #D6C1AC 100%)',
+    ink: '#3C2D24',
+    muted: 'rgba(60, 45, 36, .5)',
+    accent: '#A37A5A',
+    halo: 'rgba(255, 252, 246, .5)',
+    label: 'PORCELAIN',
+  },
+}

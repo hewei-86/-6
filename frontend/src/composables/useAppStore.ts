@@ -1,0 +1,1715 @@
+import { computed, reactive, watch } from 'vue'
+import type {
+  AssistantMessage,
+  AssistantThread,
+  Author,
+  AuthorProfile,
+  ChatMessage,
+  CommunityPost,
+  ConversationPeer,
+  ConversationSummary,
+  Finish,
+  Hand,
+  Look,
+  NailDesign,
+  NailLine,
+  NailShape,
+  PostComment,
+  PublishDraft,
+  DraftSource,
+  SkinToneId,
+  StudioScope,
+  TabKey,
+  TryOnHistoryItem,
+  Polish,
+} from '../types'
+import { AI_OPENERS, COMMUNITY_POSTS, DEFAULT_LOOK, XHS_POSTS, cloneLook } from '../data/looks'
+import { COLORS } from '../data/catalog'
+import { buildLocalAssistantReply } from '../utils/assistant'
+import {
+  changeMyPassword,
+  createConversation,
+  createRemoteComment,
+  createRemoteLook,
+  createRemotePost,
+  createRemoteThread,
+  createRemoteTryonJob,
+  createRemoteDraft,
+  deleteRemoteDraft,
+  deleteRemoteLook,
+  fetchPostDrafts,
+  fetchSavedLooks,
+  publishRemoteDraft,
+  saveAiTryonDraft,
+  updateRemoteDraft,
+  clearAuthToken,
+  getAuthToken,
+  onSessionExpired,
+  registerPhoneAccount,
+  resetPhonePassword,
+  setAuthToken,
+  verifyPhoneCode,
+  verifyPhonePassword,
+  fetchConversationMessages,
+  fetchConversations,
+  fetchMe,
+  fetchRemoteColors,
+  fetchRemotePost,
+  fetchRemotePosts,
+  fetchUserProfile,
+  lookupRemoteUser,
+  mapRemoteColor,
+  mapRemoteComments,
+  mapRemoteLook,
+  mapRemotePost,
+  markConversationRead,
+  sendChatMessage,
+  sendRemoteAssistantMessage,
+  toggleRemoteFavorite,
+  toggleRemoteFollow,
+  toggleRemoteLike,
+  updateRemoteLook,
+  updateMyProfile,
+} from '../services/api'
+import { ApiError } from '../services/api'
+import type { RemotePost } from '../services/api'
+
+type BackendStatus = 'idle' | 'connecting' | 'online' | 'offline'
+
+const STORAGE_KEY = 'nailed-atelier:state:v1'
+const CURRENT_USER = reactive<Author>({ id: '', name: '', handle: '', initial: '', tone: '' })
+const session = reactive<{ status: 'checking' | 'guest' | 'ready' | 'unavailable' }>({ status: 'checking' })
+let accountStorageKey: string | null = null
+let sessionEpoch = 0
+let looksRevision = 0
+const lookWrites = new Map<string, Promise<number | undefined>>()
+
+type TryonScope = 'single' | 'all'
+
+interface PersistedState {
+  currentLook?: Look
+  savedLooks?: Look[]
+  userPosts?: CommunityPost[]
+  likedPostIds?: string[]
+  favoritePostIds?: string[]
+  userComments?: Record<string, PostComment[]>
+  skinTone?: SkinToneId
+  threads?: AssistantThread[]
+  workbenchHistory?: TryOnHistoryItem[]
+  remoteLookIds?: Record<string, number>
+  pendingLookIds?: string[]
+  remoteThreadIds?: Record<string, number>
+  publishDrafts?: PublishDraft[]
+}
+
+interface AppState {
+  activeTab: TabKey
+  currentLook: Look
+  savedLooks: Look[]
+  userPosts: CommunityPost[]
+  likedPostIds: string[]
+  favoritePostIds: string[]
+  userComments: Record<string, PostComment[]>
+  selectedHand: Hand
+  selectedNail: number
+  skinTone: SkinToneId
+  tryonScope: TryonScope
+  studioScope: StudioScope
+  threads: AssistantThread[]
+  activeThreadId: string | null
+  aiTyping: boolean
+  workbenchOpen: boolean
+  postDetailId: string | null
+  publishOpen: boolean
+  publishTargetId: string | null
+  editingDraftId: string | null
+  publishDrafts: PublishDraft[]
+  publishDraftsLoaded: boolean
+  designResultOpen: boolean
+  aiTryOnOpen: boolean
+  membershipOpen: boolean
+  authorProfile: AuthorProfile | null
+  authorLoading: boolean
+  myUserId: number | null
+  myFollowingCount: number
+  myFollowerCount: number
+  followingIds: number[]
+  conversations: ConversationSummary[]
+  conversationsLoaded: boolean
+  conversationsUnread: number
+  activeConversationId: number | null
+  chatPeer: ConversationPeer | null
+  chatMessages: ChatMessage[]
+  chatLoading: boolean
+  chatOpen: boolean
+  workbenchHistory: TryOnHistoryItem[]
+  toast: { text: string; visible: boolean }
+  lastStudioAction: string
+  remotePosts: CommunityPost[]
+  backendStatus: BackendStatus
+  remoteLookIds: Record<string, number>
+  pendingLookIds: string[]
+  lookListStatus: 'idle' | 'loading' | 'ready' | 'error'
+  deletingLookId: string | null
+  failedLookDeletes: string[]
+  phoneMasked: string
+  hasPassword: boolean
+  remoteThreadIds: Record<string, number>
+  catalogColors: Polish[]
+}
+
+function initialState(): AppState {
+  return {
+    activeTab: 'studio',
+    currentLook: cloneLook(DEFAULT_LOOK),
+    savedLooks: [],
+    userPosts: [],
+    likedPostIds: [],
+    favoritePostIds: [],
+    userComments: {},
+    selectedHand: 'right',
+    selectedNail: 2,
+    skinTone: 'porcelain',
+    tryonScope: 'all',
+    studioScope: 'ten',
+    threads: [],
+    activeThreadId: null,
+    aiTyping: false,
+    workbenchOpen: false,
+    postDetailId: null,
+    publishOpen: false,
+    publishTargetId: null,
+    editingDraftId: null,
+    publishDrafts: [],
+    publishDraftsLoaded: false,
+    designResultOpen: false,
+    aiTryOnOpen: false,
+    membershipOpen: false,
+    authorProfile: null,
+    authorLoading: false,
+    myUserId: null,
+    myFollowingCount: 0,
+    myFollowerCount: 0,
+    followingIds: [],
+    conversations: [],
+    conversationsLoaded: false,
+    conversationsUnread: 0,
+    activeConversationId: null,
+    chatPeer: null,
+    chatMessages: [],
+    chatLoading: false,
+    chatOpen: false,
+    workbenchHistory: [],
+    toast: { text: '', visible: false },
+    lastStudioAction: '',
+    remotePosts: [],
+    backendStatus: 'idle',
+    remoteLookIds: {},
+    pendingLookIds: [],
+    lookListStatus: 'idle',
+    deletingLookId: null,
+    failedLookDeletes: [],
+    phoneMasked: '',
+    hasPassword: false,
+    remoteThreadIds: {},
+    catalogColors: COLORS.map((color) => ({ ...color })),
+  }
+}
+
+function readPersisted(key: string): PersistedState {
+  try {
+    const value = uni.getStorageSync(key)
+    return value ? (JSON.parse(value) as PersistedState) : {}
+  } catch (error) {
+    console.warn('Failed to restore local state', error)
+    return {}
+  }
+}
+
+const state = reactive<AppState>(initialState())
+
+let toastTimer: ReturnType<typeof setTimeout> | null = null
+let remoteBootPromise: Promise<void> | null = null
+
+function remotePostNumber(postId: string): number | null {
+  if (!state.remotePosts.some((post) => post.id === postId)) return null
+  const value = Number(postId)
+  return Number.isFinite(value) ? value : null
+}
+
+function withRemoteLikeFlags(posts: Array<CommunityPost & { liked: boolean; favorited: boolean }>) {
+  state.likedPostIds = posts.filter((post) => post.liked).map((post) => post.id)
+  state.favoritePostIds = posts.filter((post) => post.favorited).map((post) => post.id)
+}
+
+export const allPosts = computed<CommunityPost[]>(() => {
+  const remoteWithCover = state.remotePosts.filter(
+    (post) => Boolean(post.coverUrl) || Boolean(post.images?.length),
+  )
+  return [
+    ...state.userPosts,
+    ...XHS_POSTS,
+    ...remoteWithCover,
+    ...(state.userPosts.length + XHS_POSTS.length + remoteWithCover.length ? [] : COMMUNITY_POSTS),
+  ]
+})
+
+export const activeThread = computed<AssistantThread | null>(
+  () => state.threads.find((thread) => thread.id === state.activeThreadId) ?? null,
+)
+
+/** 作品状态统一口径：显式 status 优先，老数据（无 status）按来源推断。 */
+export function lookStatus(look: Look): 'draft' | 'published' {
+  if (look.status) return look.status
+  return look.source === 'curated' ? 'published' : 'draft'
+}
+
+export function useAppStore() {
+  function showToast(text: string) {
+    if (toastTimer) clearTimeout(toastTimer)
+    state.toast = { text, visible: true }
+    toastTimer = setTimeout(() => {
+      state.toast = { ...state.toast, visible: false }
+    }, 2200)
+  }
+
+  async function bootstrapRemote() {
+    if (remoteBootPromise) return remoteBootPromise
+    const token = getAuthToken()
+    if (!token) {
+      session.status = 'guest'
+      return
+    }
+
+    session.status = 'checking'
+    state.backendStatus = 'connecting'
+    remoteBootPromise = (async () => {
+      try {
+        const me = await fetchMe()
+        if (token !== getAuthToken()) return
+        if (!me.user.userId) throw new ApiError('无法读取账号信息')
+        const key = `${STORAGE_KEY}:user:${me.user.userId}`
+        if (key !== accountStorageKey) {
+          sessionEpoch += 1
+          accountStorageKey = key
+          Object.assign(state, initialState(), readPersisted(key))
+        }
+        Object.assign(CURRENT_USER, me.user)
+        state.myUserId = me.user.userId
+        state.myFollowingCount = me.followingCount
+        state.myFollowerCount = me.followerCount
+        state.phoneMasked = me.phoneMasked
+        state.hasPassword = me.hasPassword
+        state.backendStatus = 'online'
+        session.status = 'ready'
+
+        const [colors, posts] = await Promise.allSettled([fetchRemoteColors(), fetchRemotePosts()])
+        if (token !== getAuthToken()) return
+        if (colors.status === 'fulfilled') {
+          state.catalogColors = colors.value.map(mapRemoteColor)
+        }
+        if (posts.status === 'fulfilled') {
+          const mapped = posts.value.map(mapRemotePost)
+          state.remotePosts = mapped
+          withRemoteLikeFlags(mapped)
+        }
+        void loadConversations()
+        void loadSavedLooks()
+        void loadPublishDrafts()
+      } catch (error) {
+        if (token !== getAuthToken()) return
+        if (error instanceof ApiError && [401, 403].includes(error.status)) {
+          logout()
+        } else {
+          state.backendStatus = 'offline'
+          session.status = 'unavailable'
+        }
+      }
+    })()
+    const pending = remoteBootPromise
+    try {
+      await pending
+    } finally {
+      if (remoteBootPromise === pending) remoteBootPromise = null
+    }
+  }
+
+  async function openPhoneSession(token: string, message: string) {
+    setAuthToken(token)
+    await bootstrapRemote()
+    if (session.status === 'ready') showToast(message)
+  }
+
+  async function loginWithPhone(phone: string, code: string, newPassword?: string) {
+    const result = newPassword === undefined
+      ? await verifyPhoneCode(phone, code)
+      : await resetPhonePassword(phone, code, newPassword)
+    const message = newPassword !== undefined ? '密码已设置' : result.registered ? '注册成功' : '已登录'
+    await openPhoneSession(result.access_token, message)
+  }
+
+  async function loginWithPassword(phone: string, password: string) {
+    const result = await verifyPhonePassword(phone, password)
+    await openPhoneSession(result.access_token, '已登录')
+  }
+
+  async function registerWithPhone(nickname: string, phone: string, code: string, password: string) {
+    const result = await registerPhoneAccount(nickname, phone, code, password)
+    await openPhoneSession(result.access_token, '注册成功')
+  }
+
+  function storePostDetails(post: ReturnType<typeof mapRemotePost>) {
+    const index = state.remotePosts.findIndex((item) => item.id === post.id)
+    if (index >= 0) state.remotePosts.splice(index, 1, post)
+    else state.remotePosts.unshift(post)
+
+    if (post.liked && !state.likedPostIds.includes(post.id)) state.likedPostIds = [...state.likedPostIds, post.id]
+    if (!post.liked) state.likedPostIds = state.likedPostIds.filter((id) => id !== post.id)
+    if (post.favorited && !state.favoritePostIds.includes(post.id)) state.favoritePostIds = [...state.favoritePostIds, post.id]
+    if (!post.favorited) state.favoritePostIds = state.favoritePostIds.filter((id) => id !== post.id)
+  }
+
+  async function hydrateRemotePost(postId: string) {
+    const apiId = remotePostNumber(postId)
+    if (!apiId || state.backendStatus !== 'online') return
+    const epoch = sessionEpoch
+    try {
+      const raw = await fetchRemotePost(apiId)
+      if (epoch === sessionEpoch) storePostDetails(mapRemotePost(raw))
+    } catch (error) {
+      console.warn('Unable to refresh remote post details.', error)
+    }
+  }
+
+  function setTab(tab: TabKey) {
+    state.activeTab = tab
+    state.postDetailId = null
+    state.publishOpen = false
+    state.publishTargetId = null
+    state.editingDraftId = null
+    state.designResultOpen = false
+    state.workbenchOpen = false
+    state.aiTryOnOpen = false
+    state.membershipOpen = false
+    state.authorProfile = null
+    if (tab === 'messages') void loadConversations()
+  }
+
+  function getPost(postId: string): CommunityPost | undefined {
+    return allPosts.value.find((post) => post.id === postId)
+      ?? state.remotePosts.find((post) => post.id === postId)
+  }
+
+  function isLiked(postId: string): boolean {
+    return state.likedPostIds.includes(postId)
+  }
+
+  function isFavorite(postId: string): boolean {
+    return state.favoritePostIds.includes(postId)
+  }
+
+  function getComments(postId: string): PostComment[] {
+    const post = getPost(postId)
+    return [...(post?.comments ?? []), ...(state.userComments[postId] ?? [])]
+  }
+
+  async function likePost(postId: string) {
+    const epoch = sessionEpoch
+    const wasLiked = isLiked(postId)
+    const apiId = remotePostNumber(postId)
+    if (wasLiked) {
+      state.likedPostIds = state.likedPostIds.filter((id) => id !== postId)
+    } else {
+      state.likedPostIds = [...state.likedPostIds, postId]
+    }
+    const remote = state.remotePosts.find((post) => post.id === postId)
+    if (remote) remote.likes = Math.max(0, remote.likes + (wasLiked ? -1 : 1))
+    if (!apiId || state.backendStatus !== 'online') return
+    try {
+      const result = await toggleRemoteLike(apiId)
+      if (remote) remote.likes = Math.max(0, result.like_count - (result.liked ? 1 : 0))
+      if (result.liked) {
+        if (!state.likedPostIds.includes(postId)) state.likedPostIds = [...state.likedPostIds, postId]
+      } else {
+        state.likedPostIds = state.likedPostIds.filter((id) => id !== postId)
+      }
+    } catch (error) {
+      if (epoch !== sessionEpoch) return
+      console.warn('Remote like failed, reverting.', error)
+      if (wasLiked) {
+        if (!state.likedPostIds.includes(postId)) state.likedPostIds = [...state.likedPostIds, postId]
+      } else {
+        state.likedPostIds = state.likedPostIds.filter((id) => id !== postId)
+      }
+      if (remote) remote.likes = Math.max(0, remote.likes + (wasLiked ? 1 : -1))
+      showToast('同步失败，请稍后重试')
+    }
+  }
+
+  async function favoritePost(postId: string) {
+    const epoch = sessionEpoch
+    const wasFavorite = isFavorite(postId)
+    if (wasFavorite) {
+      state.favoritePostIds = state.favoritePostIds.filter((id) => id !== postId)
+      showToast('已取消收藏')
+    } else {
+      state.favoritePostIds = [...state.favoritePostIds, postId]
+      showToast('已收藏这套灵感')
+    }
+    const apiId = remotePostNumber(postId)
+    if (!apiId || state.backendStatus !== 'online') return
+    try {
+      const result = await toggleRemoteFavorite(apiId)
+      if (result.favorited) {
+        if (!state.favoritePostIds.includes(postId)) {
+          state.favoritePostIds = [...state.favoritePostIds, postId]
+        }
+      } else {
+        state.favoritePostIds = state.favoritePostIds.filter((id) => id !== postId)
+      }
+    } catch (error) {
+      if (epoch !== sessionEpoch) return
+      console.warn('Remote favorite failed, reverting.', error)
+      if (wasFavorite) {
+        if (!state.favoritePostIds.includes(postId)) {
+          state.favoritePostIds = [...state.favoritePostIds, postId]
+        }
+      } else {
+        state.favoritePostIds = state.favoritePostIds.filter((id) => id !== postId)
+      }
+      showToast('同步失败，请稍后重试')
+    }
+  }
+
+  async function commentPost(postId: string, text: string) {
+    const epoch = sessionEpoch
+    const content = text.trim()
+    if (!content) return
+    const apiId = remotePostNumber(postId)
+    if (apiId && state.backendStatus === 'online') {
+      try {
+        const raw = await createRemoteComment(apiId, content)
+        const comment = mapRemoteComments([raw])[0]
+        const remote = state.remotePosts.find((post) => post.id === postId)
+        if (remote) remote.comments = [...remote.comments, comment]
+        showToast('评论已发布')
+        return
+      } catch (error) {
+        if (epoch !== sessionEpoch) return
+        console.warn('Remote comment failed, keeping a local copy.', error)
+      }
+    }
+    const comment: PostComment = {
+      id: `local-comment-${Date.now()}`,
+      author: { ...CURRENT_USER },
+      text: content,
+      time: '刚刚',
+    }
+    state.userComments = {
+      ...state.userComments,
+      [postId]: [...(state.userComments[postId] ?? []), comment],
+    }
+    showToast('评论已发布')
+  }
+
+  function selectNail(hand: Hand, index: number) {
+    state.selectedHand = hand
+    state.selectedNail = index
+  }
+
+  function targetsFor(scope: 'single' | 'five' | 'ten'): Array<{ hand: Hand; index: number }> {
+    const hands: Hand[] = scope === 'ten' ? ['left', 'right'] : [state.selectedHand]
+    if (scope === 'single') return [{ hand: state.selectedHand, index: state.selectedNail }]
+    return hands.flatMap((hand) => [0, 1, 2, 3, 4].map((index) => ({ hand, index })))
+  }
+
+  function updateNail(
+    mutate: (nail: NailDesign) => void,
+    scope: 'single' | 'five' | 'ten' = 'single',
+  ) {
+    targetsFor(scope).forEach(({ hand, index }) => {
+      const nail = state.currentLook.hands[hand][index]
+      if (nail) mutate(nail)
+    })
+    state.lastStudioAction = `updated-${Date.now()}`
+  }
+
+  function applyPolish(polishId: string, scope: 'single' | 'five' | 'ten' = 'single') {
+    const polish =
+      state.catalogColors.find((color) => color.id === polishId) ??
+      COLORS.find((color) => color.id === polishId)
+    if (!polish) return
+    updateNail((nail) => {
+      nail.color = { ...polish }
+      nail.finish = polish.finish
+    }, scope)
+  }
+
+  function applyFinish(finish: Finish, scope: 'single' | 'five' | 'ten' = 'single') {
+    updateNail((nail) => {
+      nail.finish = finish
+    }, scope)
+  }
+
+  function applyLine(line: NailLine, scope: 'single' | 'five' | 'ten' = 'single') {
+    updateNail((nail) => {
+      nail.line = line
+    }, scope)
+  }
+
+  function setShape(shape: NailShape) {
+    state.currentLook.shape = shape
+  }
+
+  function setTryonScope(scope: TryonScope) {
+    state.tryonScope = scope
+  }
+
+  function setStudioScope(scope: StudioScope) {
+    state.studioScope = scope
+  }
+
+  function applyLook(look: Look, tab: TabKey = 'studio') {
+    state.currentLook = cloneLook(look)
+    state.selectedHand = 'right'
+    state.selectedNail = 2
+    state.postDetailId = null
+    state.activeTab = tab
+    showToast(`已换上「${look.name}」`)
+  }
+
+  function serverLookId(id: string): number | undefined {
+    const mapping = state.remoteLookIds[id]
+    const remote = /^remote-look-(\d+)$/.exec(id)
+    return mapping || (remote ? Number(remote[1]) : undefined)
+  }
+
+  function clearPendingLook(id: string) {
+    state.pendingLookIds = state.pendingLookIds.filter((item) => item !== id)
+  }
+
+  function syncSavedLook(id: string): Promise<number | undefined> {
+    const epoch = sessionEpoch
+    const key = `${epoch}:${id}`
+    const existing = lookWrites.get(key)
+    if (existing) return existing
+    if (state.backendStatus !== 'online') return Promise.resolve(undefined)
+
+    const write = (async () => {
+      try {
+        for (;;) {
+          const look = state.savedLooks.find((item) => item.id === id)
+          if (!look || epoch !== sessionEpoch) return undefined
+          let remoteId = serverLookId(id)
+          const payload = {
+            name: look.name,
+            subtitle: look.subtitle,
+            shape: look.shape,
+            nails: { ...look.hands, theme: look.theme },
+          }
+          if (remoteId) {
+            await updateRemoteLook(remoteId, payload)
+          } else {
+            const created = await createRemoteLook({ ...payload, client_key: id })
+            if (epoch !== sessionEpoch) return undefined
+            remoteId = created.id
+            state.remoteLookIds[id] = remoteId
+            if (created.reused) await updateRemoteLook(remoteId, payload)
+          }
+          if (epoch !== sessionEpoch) return undefined
+          looksRevision += 1
+          if (state.savedLooks.find((item) => item.id === id) === look) {
+            clearPendingLook(id)
+            return remoteId
+          }
+        }
+      } catch (error) {
+        if (epoch === sessionEpoch) console.warn('Unable to sync saved design.', error)
+        return undefined
+      }
+    })().finally(() => lookWrites.delete(key))
+    lookWrites.set(key, write)
+    return write
+  }
+
+  function syncLookToRemote(look: Look) {
+    if (!state.pendingLookIds.includes(look.id)) state.pendingLookIds.push(look.id)
+    void syncSavedLook(look.id)
+  }
+
+  async function loadSavedLooks() {
+    if (state.lookListStatus === 'loading' || state.backendStatus !== 'online') return
+    const epoch = sessionEpoch
+    const revision = looksRevision
+    state.lookListStatus = 'loading'
+    try {
+      const rows = await fetchSavedLooks()
+      if (epoch !== sessionEpoch) return
+      if (revision !== looksRevision) {
+        state.lookListStatus = 'ready'
+        return
+      }
+      const existing = new Map(state.savedLooks.map((look) => [look.id, look]))
+      const byRemoteId = new Map(state.savedLooks.map((look) => [serverLookId(look.id), look.id]))
+      const byPostId = new Map(state.savedLooks.map((look) => [look.publishedPostId, look.id]))
+      const pending = new Set(state.pendingLookIds)
+      const ids: Record<string, number> = {}
+      const cloud = rows.map((row) => {
+        const linkedId = row.published_post_id ? byPostId.get(String(row.published_post_id)) : undefined
+        const id = byRemoteId.get(row.id) || linkedId || row.client_key || `remote-look-${row.id}`
+        ids[id] = row.id
+        const local = existing.get(id)
+        const synced = { ...mapRemoteLook(row, local?.theme || 'sand'), id }
+        return local && pending.has(id)
+          ? { ...local, status: synced.status, publishedPostId: synced.publishedPostId }
+          : synced
+      })
+      const localOnly = state.savedLooks.filter((look) => !ids[look.id] && !serverLookId(look.id))
+      state.savedLooks = [...localOnly, ...cloud]
+      state.remoteLookIds = ids
+      state.pendingLookIds = state.pendingLookIds.filter((id) => state.savedLooks.some((look) => look.id === id))
+      state.lookListStatus = 'ready'
+      for (const look of localOnly) {
+        if (look.status !== 'published' && look.source !== 'curated') syncLookToRemote(look)
+      }
+      for (const id of pending) {
+        if (ids[id]) void syncSavedLook(id)
+      }
+    } catch (error) {
+      if (epoch !== sessionEpoch) return
+      state.lookListStatus = 'error'
+      console.warn('Unable to load saved designs.', error)
+    }
+  }
+
+  async function saveMyProfile(profile: { nickname: string; bio: string; avatar_data?: string }) {
+    const me = await updateMyProfile(profile)
+    Object.assign(CURRENT_USER, me.user)
+    for (const post of [...state.remotePosts, ...state.userPosts]) {
+      if (post.author.userId === me.user.userId) post.author = { ...me.user }
+    }
+  }
+
+  async function saveNewPassword(code: string, password: string) {
+    const result = await changeMyPassword(code, password)
+    setAuthToken(result.access_token)
+    state.hasPassword = true
+  }
+
+  async function openLinkedPost(id: string) {
+    const epoch = sessionEpoch
+    const tab = state.activeTab
+    const apiId = Number(id)
+    const cached = getPost(id)
+    if (!/^[1-9][0-9]*$/.test(id) || !Number.isSafeInteger(apiId)) {
+      if (cached) openPost(id)
+      else showToast('这条帖子已不可查看')
+      return
+    }
+    if (cached && state.backendStatus !== 'online') {
+      openPost(id)
+      return
+    }
+    try {
+      const raw = await fetchRemotePost(apiId)
+      if (epoch !== sessionEpoch || tab !== state.activeTab) return
+      const post = mapRemotePost(raw)
+      storePostDetails(post)
+      state.postDetailId = post.id
+    } catch (error) {
+      if (epoch !== sessionEpoch || tab !== state.activeTab) return
+      showToast(error instanceof ApiError && [403, 404, 410].includes(error.status) ? '这条帖子已不可查看' : '加载帖子失败，请重试')
+    }
+  }
+
+  function newSavedLookId() {
+    return `saved-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+  }
+
+  function lookFingerprint(look: Look): string {
+    return JSON.stringify(look.hands)
+  }
+
+  function uniqueLookName(name: string): string {
+    const now = new Date()
+    const stamp = `${now.getMonth() + 1}.${String(now.getDate()).padStart(2, '0')}`
+    const base = name.replace(/\s*·\s*\d{1,2}\.\d{2}(\s*\d+)?$/, '').trim() || '新的十指'
+    let candidate = `${base} · ${stamp}`
+    let index = 2
+    while (state.savedLooks.some((item) => item.name === candidate)) {
+      candidate = `${base} · ${stamp} ${index}`
+      index += 1
+    }
+    return candidate
+  }
+
+  /**
+   * 完成设计：把这套十指存进「我的作品」。
+   * 同一套设计重复保存会更新原条目，不同设计则新增一条草稿，不会覆盖已有作品。
+   */
+  function saveDesignToWorks(): Look {
+    const copy = cloneLook(state.currentLook)
+    copy.source = 'user'
+    copy.updatedAt = new Date().toISOString()
+    const signature = lookFingerprint(copy)
+    const same = state.savedLooks.find((item) => lookFingerprint(item) === signature)
+
+    if (same) {
+      copy.id = same.id
+      copy.name = same.name
+      copy.status = same.status === 'published' ? 'published' : 'draft'
+      copy.publishedPostId = same.publishedPostId
+      const index = state.savedLooks.indexOf(same)
+      state.savedLooks.splice(index, 1, copy)
+      showToast('这件作品已在「我的作品」里更新')
+    } else {
+      copy.id = newSavedLookId()
+      copy.status = 'draft'
+      delete copy.publishedPostId
+      copy.name = uniqueLookName(copy.name)
+      state.savedLooks = [copy, ...state.savedLooks]
+      showToast('已存入我的作品 · 草稿')
+    }
+    state.currentLook = cloneLook(copy)
+    state.currentLook.id = copy.id
+    syncLookToRemote(copy)
+    return copy
+  }
+
+  function saveCurrentLook(showMessage = true) {
+    const copy = cloneLook(state.currentLook)
+    const existingIndex = state.savedLooks.findIndex((look) => look.id === copy.id)
+    copy.source = 'user'
+    copy.updatedAt = new Date().toISOString()
+    if (!copy.status) copy.status = 'draft'
+    if (existingIndex >= 0) {
+      const previous = state.savedLooks[existingIndex]
+      copy.status = previous.status === 'published' ? 'published' : copy.status
+      copy.publishedPostId = previous.publishedPostId
+      state.savedLooks.splice(existingIndex, 1, copy)
+    } else {
+      copy.id = newSavedLookId()
+      copy.status = 'draft'
+      state.currentLook.id = copy.id
+      state.savedLooks.unshift(copy)
+    }
+    syncLookToRemote(copy)
+    if (showMessage) showToast('已保存到我的作品')
+  }
+
+  function removeSavedLook(id: string) {
+    void deleteSavedLook(id)
+  }
+
+  async function deleteSavedLook(id: string) {
+    const look = state.savedLooks.find((item) => item.id === id)
+    if (!look || state.deletingLookId) return
+    const epoch = sessionEpoch
+    state.deletingLookId = id
+    try {
+      let remoteId = serverLookId(id)
+      if (state.pendingLookIds.includes(id)) remoteId = (await syncSavedLook(id)) || remoteId
+      if (epoch !== sessionEpoch) return
+      if (state.pendingLookIds.includes(id) && !remoteId) throw new ApiError('联网后重试删除')
+      if (remoteId) await deleteRemoteLook(remoteId)
+      if (epoch !== sessionEpoch) return
+      looksRevision += 1
+      state.savedLooks = state.savedLooks.filter((item) => item.id !== id)
+      delete state.remoteLookIds[id]
+      clearPendingLook(id)
+      state.failedLookDeletes = state.failedLookDeletes.filter((item) => item !== id)
+      if (state.currentLook.id === id) state.currentLook = cloneLook(DEFAULT_LOOK)
+      if (state.publishTargetId === id) state.publishTargetId = null
+      showToast(lookStatus(look) === 'published' ? '已从作品移除，社区帖子仍保留' : '已删除作品')
+    } catch (error) {
+      if (epoch !== sessionEpoch) return
+      if (!state.failedLookDeletes.includes(id)) state.failedLookDeletes.push(id)
+      showToast('删除失败，作品已保留，可以重试')
+    } finally {
+      if (epoch === sessionEpoch) state.deletingLookId = null
+    }
+  }
+
+  function openPost(postId: string) {
+    state.postDetailId = postId
+    void hydrateRemotePost(postId)
+  }
+
+  function closePost() {
+    state.postDetailId = null
+  }
+
+  function openWorkbench() {
+    state.workbenchOpen = true
+    state.postDetailId = null
+    state.publishOpen = false
+    state.designResultOpen = false
+  }
+
+  function closeWorkbench() {
+    state.workbenchOpen = false
+  }
+
+  function openPublish(lookId?: string) {
+    state.publishOpen = true
+    state.publishTargetId = lookId ?? null
+    state.editingDraftId = null
+    state.designResultOpen = false
+  }
+
+  function closePublish() {
+    state.publishOpen = false
+    state.publishTargetId = null
+    state.editingDraftId = null
+  }
+
+  function openDesignResult() {
+    state.designResultOpen = true
+  }
+
+  function closeDesignResult() {
+    state.designResultOpen = false
+  }
+
+  function openAiTryOn() {
+    state.aiTryOnOpen = true
+    state.postDetailId = null
+    state.publishOpen = false
+    state.designResultOpen = false
+    state.workbenchOpen = false
+  }
+
+  function closeAiTryOn() {
+    state.aiTryOnOpen = false
+  }
+
+  function openMembership() {
+    state.membershipOpen = true
+  }
+
+  function closeMembership() {
+    state.membershipOpen = false
+  }
+
+  function addSavedLook(look: Look) {
+    if (state.savedLooks.some((item) => item.id === look.id)) return
+    state.savedLooks = [cloneLook(look), ...state.savedLooks]
+  }
+
+  function addRemotePost(post: CommunityPost & { liked: boolean; favorited: boolean }) {
+    if (state.remotePosts.some((item) => item.id === post.id)) return
+    state.remotePosts = [post, ...state.remotePosts]
+  }
+
+  function markLookPublished(look: Look, postId: string, images: string[], remoteId?: number) {
+    const record = state.savedLooks.find((item) => item.id === look.id)
+    if (record) {
+      if (remoteId) state.remoteLookIds[record.id] = remoteId
+      record.status = 'published'
+      record.publishedPostId = postId
+      record.updatedAt = new Date().toISOString()
+      if (!record.coverUrl && images[0]) record.coverUrl = images[0]
+      return
+    }
+    const saved = cloneLook(look)
+    saved.id = newSavedLookId()
+    saved.status = 'published'
+    saved.publishedPostId = postId
+    saved.updatedAt = new Date().toISOString()
+    saved.coverUrl = images[0] || saved.coverUrl
+    state.savedLooks = [saved, ...state.savedLooks]
+    if (remoteId) state.remoteLookIds[saved.id] = remoteId
+    if (!state.publishTargetId) state.currentLook.id = saved.id
+  }
+
+  async function publishLook(
+    targetId: string | null,
+    payload: { title: string; caption: string; tags: string[]; images: string[] },
+  ) {
+    const epoch = sessionEpoch
+    const source = (targetId ? state.savedLooks.find((item) => item.id === targetId) : state.currentLook) || state.currentLook
+    const look = cloneLook(source)
+    look.source = 'user'
+    const title = payload.title.trim() || look.name || '今日份指尖'
+    const caption = payload.caption.trim() || '今天也把喜欢的颜色留在指尖了。'
+    const tags = payload.tags.length ? payload.tags : ['今日灵感']
+    const images = payload.images.filter((url) => Boolean(url)).slice(0, 9)
+    if (!images.length && look.coverUrl) images.push(look.coverUrl)
+    const now = Date.now()
+
+    if (state.backendStatus === 'online') {
+      try {
+        let remoteLookId = await ensureRemoteLookId(look.id)
+        if (epoch !== sessionEpoch) return
+        const postPayload = {
+          name: look.name,
+          subtitle: look.subtitle,
+          shape: look.shape,
+          nails: look.hands,
+          title,
+          caption,
+          tags,
+          images,
+        }
+        let raw: RemotePost
+        try {
+          raw = await createRemotePost({ ...postPayload, look_id: remoteLookId })
+        } catch (error) {
+          if (epoch !== sessionEpoch) return
+          // 本机缓存的远端 look 可能已被清理，重建后再试一次
+          if (remoteLookId && error instanceof ApiError && error.status === 404) {
+            const next = { ...state.remoteLookIds }
+            delete next[look.id]
+            state.remoteLookIds = next
+            remoteLookId = await ensureRemoteLookId(look.id)
+            if (epoch !== sessionEpoch) return
+            raw = await createRemotePost({ ...postPayload, look_id: remoteLookId })
+          } else {
+            throw error
+          }
+        }
+        const mapped = mapRemotePost(raw)
+        state.remotePosts = [mapped, ...state.remotePosts]
+        markLookPublished(look, mapped.id, images, raw.look.id)
+        state.publishOpen = false
+        state.publishTargetId = null
+        state.editingDraftId = null
+        state.designResultOpen = false
+        if (targetId) {
+          state.activeTab = 'profile'
+        } else {
+          state.activeTab = 'community'
+          state.postDetailId = mapped.id
+        }
+        showToast('作品已发布到社区')
+        return
+      } catch (error) {
+        if (epoch !== sessionEpoch) return
+        console.warn('Remote publish failed, saving locally instead.', error)
+        showToast('云端发布失败，已先保存在本地')
+      }
+    }
+
+    const post: CommunityPost = {
+      id: `user-post-${now}`,
+      look,
+      author: { ...CURRENT_USER },
+      title,
+      caption,
+      tags,
+      likes: 0,
+      comments: [],
+      time: '刚刚',
+      coverUrl: images[0],
+      images,
+    }
+    state.userPosts = [post, ...state.userPosts]
+    markLookPublished(look, post.id, images)
+    state.publishOpen = false
+    state.publishTargetId = null
+    state.editingDraftId = null
+    state.designResultOpen = false
+    if (targetId) {
+      state.activeTab = 'profile'
+    } else {
+      state.activeTab = 'community'
+      state.postDetailId = post.id
+    }
+    showToast('作品已发布到社区')
+  }
+
+  function publishCurrentLook(payload: { title: string; caption: string; tags: string[]; images?: string[] }) {
+    return publishLook(null, { ...payload, images: payload.images ?? [] })
+  }
+
+  function continueEditing(lookId: string) {
+    const look = state.savedLooks.find((item) => item.id === lookId)
+    if (!look) return
+    if (lookStatus(look) === 'published') {
+      const copy = cloneLook(look)
+      copy.id = newSavedLookId()
+      copy.name = `${look.name} 副本`
+      copy.status = 'draft'
+      copy.publishedPostId = undefined
+      copy.updatedAt = new Date().toISOString()
+      state.savedLooks = [copy, ...state.savedLooks]
+      applyLook(copy)
+      showToast('已另存为新草稿')
+    } else {
+      applyLook(look)
+    }
+    state.activeTab = 'studio'
+    state.postDetailId = null
+  }
+
+  function markLookDraft(lookId: string) {
+    const look = state.savedLooks.find((item) => item.id === lookId)
+    if (look && lookStatus(look) !== 'published') look.status = 'draft'
+  }
+
+  async function ensureRemoteLookId(lookId?: string): Promise<number | undefined> {
+    if (!lookId) return undefined
+    const cached = serverLookId(lookId)
+    if (cached && !state.pendingLookIds.includes(lookId)) return cached
+    return syncSavedLook(lookId)
+  }
+
+  function putDraft(draft: PublishDraft, replaceId?: string) {
+    const rest = state.publishDrafts.filter(
+      (item) => item.id !== replaceId && item.id !== draft.id && !(draft.remoteId && item.remoteId === draft.remoteId),
+    )
+    state.publishDrafts = [draft, ...rest]
+  }
+
+  async function loadPublishDrafts() {
+    const epoch = sessionEpoch
+    if (state.backendStatus === 'online') {
+      try {
+        const { drafts } = await fetchPostDrafts()
+        const pending = state.publishDrafts.filter((item) => item.pendingSync)
+        state.publishDrafts = [...pending, ...drafts]
+        state.publishDraftsLoaded = true
+        void flushPendingDrafts()
+        return
+      } catch (error) {
+        if (epoch !== sessionEpoch) return
+        console.warn('Unable to load publish drafts.', error)
+      }
+    }
+    state.publishDraftsLoaded = true
+  }
+
+  async function flushPendingDrafts() {
+    const epoch = sessionEpoch
+    const pending = state.publishDrafts.filter((item) => item.pendingSync)
+    for (const draft of pending) {
+      try {
+        const lookRemoteId = await ensureRemoteLookId(draft.lookId)
+        if (epoch !== sessionEpoch) return
+        const result = await createRemoteDraft({
+          title: draft.title,
+          caption: draft.caption,
+          tags: draft.tags,
+          images: draft.images,
+          look_id: lookRemoteId ?? draft.lookRemoteId,
+          ai_job_id: draft.aiJobId,
+          source: draft.source,
+        })
+        putDraft(result.draft, draft.id)
+      } catch (error) {
+        if (epoch !== sessionEpoch) return
+        console.warn('Unable to sync local draft.', error)
+      }
+    }
+  }
+
+  async function savePublishDraft(
+    payload: {
+      title: string
+      caption: string
+      tags: string[]
+      images: string[]
+      lookId?: string | null
+      aiJobId?: number
+      source?: DraftSource
+    },
+    draftId?: string | null,
+    options?: { forceLocal?: boolean },
+  ) {
+    const epoch = sessionEpoch
+    const existing = draftId ? state.publishDrafts.find((item) => item.id === draftId) : undefined
+    const draft: PublishDraft = {
+      id: existing?.id ?? `local-${Date.now()}`,
+      remoteId: existing?.remoteId,
+      title: payload.title.trim(),
+      caption: payload.caption.trim(),
+      tags: payload.tags.slice(0, 8),
+      images: payload.images.filter(Boolean).slice(0, 9),
+      lookId: payload.lookId || undefined,
+      lookRemoteId: existing?.lookRemoteId,
+      aiJobId: payload.aiJobId ?? existing?.aiJobId,
+      source: payload.source ?? existing?.source ?? 'manual',
+      updatedAt: new Date().toISOString(),
+    }
+
+    if (state.backendStatus === 'online' && !options?.forceLocal) {
+      try {
+        const lookRemoteId = await ensureRemoteLookId(draft.lookId)
+        if (epoch !== sessionEpoch) throw new ApiError('登录状态已变更', 401)
+        const remotePayload = {
+          title: draft.title,
+          caption: draft.caption,
+          tags: draft.tags,
+          images: draft.images,
+          look_id: lookRemoteId ?? existing?.lookRemoteId,
+          ai_job_id: draft.aiJobId,
+          source: draft.source,
+        }
+        const saved = existing?.remoteId
+          ? await updateRemoteDraft(existing.remoteId, remotePayload)
+          : (await createRemoteDraft(remotePayload)).draft
+        putDraft(saved, existing?.id)
+        return saved
+      } catch (error) {
+        if (epoch !== sessionEpoch) throw new ApiError('登录状态已变更', 401)
+        console.warn('Draft sync failed, keeping it locally.', error)
+      }
+    }
+
+    const local: PublishDraft = { ...draft, pendingSync: true }
+    putDraft(local, existing?.id)
+    return local
+  }
+
+  async function removePublishDraft(draftId: string, silent = false) {
+    const epoch = sessionEpoch
+    const draft = state.publishDrafts.find((item) => item.id === draftId)
+    if (draft?.remoteId && state.backendStatus === 'online') {
+      try {
+        await deleteRemoteDraft(draft.remoteId)
+      } catch (error) {
+        if (epoch !== sessionEpoch) return
+        console.warn('Unable to delete remote draft.', error)
+      }
+    }
+    state.publishDrafts = state.publishDrafts.filter((item) => item.id !== draftId)
+    if (!silent) showToast('草稿已删除')
+  }
+
+  async function publishDraft(draftId: string) {
+    const epoch = sessionEpoch
+    const draft = state.publishDrafts.find((item) => item.id === draftId)
+    if (!draft) return
+    if (state.backendStatus === 'online' && draft.remoteId) {
+      try {
+        const raw = await publishRemoteDraft(draft.remoteId)
+        const mapped = mapRemotePost(raw)
+        state.remotePosts = [mapped, ...state.remotePosts]
+        const linkedLook = draft.lookId
+          ? state.savedLooks.find((item) => item.id === draft.lookId)
+          : null
+        if (linkedLook) markLookPublished(linkedLook, mapped.id, draft.images, raw.look.id)
+        state.publishDrafts = state.publishDrafts.filter((item) => item.id !== draftId)
+        state.publishOpen = false
+        state.publishTargetId = null
+        state.editingDraftId = null
+        state.activeTab = 'community'
+        state.postDetailId = mapped.id
+        showToast('草稿已发布到社区')
+        return
+      } catch (error) {
+        if (epoch !== sessionEpoch) return
+        console.warn('Publish draft failed.', error)
+        showToast(error instanceof Error ? error.message : '发布失败，请稍后重试')
+        return
+      }
+    }
+    await publishLook(draft.lookId ?? null, {
+      title: draft.title || '今日份指尖',
+      caption: draft.caption,
+      tags: draft.tags,
+      images: draft.images,
+    })
+    if (epoch !== sessionEpoch) return
+    state.publishDrafts = state.publishDrafts.filter((item) => item.id !== draftId)
+  }
+
+  function openPublishDraft(draftId: string) {
+    const draft = state.publishDrafts.find((item) => item.id === draftId)
+    if (!draft) return
+    state.editingDraftId = draft.id
+    state.publishTargetId = draft.lookId ?? null
+    state.publishOpen = true
+    state.designResultOpen = false
+    state.postDetailId = null
+  }
+
+  async function saveAiTryonResultDraft(
+    jobId: number,
+    payload: { title?: string; caption?: string; tags?: string[] } = {},
+  ) {
+    const epoch = sessionEpoch
+    if (state.backendStatus !== 'online') {
+      showToast('联网后才能在草稿箱里保存 AI 作品')
+      return null
+    }
+    try {
+      const result = await saveAiTryonDraft(jobId, payload)
+      putDraft(result.draft)
+      showToast(result.created ? '已存入发布草稿箱' : '草稿已更新')
+      return result.draft
+    } catch (error) {
+      if (epoch !== sessionEpoch) return null
+      showToast(error instanceof Error ? error.message : '存草稿失败')
+      return null
+    }
+  }
+
+  async function loadConversations() {
+    const epoch = sessionEpoch
+    if (state.backendStatus !== 'online') return
+    try {
+      const result = await fetchConversations()
+      state.conversations = result.conversations
+      state.conversationsUnread = result.unreadTotal
+      state.conversationsLoaded = true
+    } catch (error) {
+      if (epoch !== sessionEpoch) return
+      console.warn('Unable to load conversations.', error)
+    }
+  }
+
+  async function openAuthor(target: Author | number) {
+    const epoch = sessionEpoch
+    state.authorLoading = true
+    let userId = typeof target === 'number' ? target : target.userId
+    if (!userId && typeof target !== 'number') {
+      try {
+        const resolved = await lookupRemoteUser(target.handle)
+        userId = resolved.userId
+      } catch (error) {
+        if (epoch !== sessionEpoch) return
+        console.warn('Unable to resolve author handle.', error)
+      }
+    }
+    if (!userId) {
+      state.authorLoading = false
+      showToast('暂时无法打开这个作者')
+      return
+    }
+    if (state.backendStatus !== 'online') {
+      state.authorLoading = false
+      showToast('作者主页需要连接云端后查看')
+      return
+    }
+    try {
+      const profile = await fetchUserProfile(userId)
+      state.authorProfile = profile
+      if (profile.isFollowing && !state.followingIds.includes(userId)) {
+        state.followingIds = [...state.followingIds, userId]
+      }
+      if (!profile.isFollowing) {
+        state.followingIds = state.followingIds.filter((id) => id !== userId)
+      }
+    } catch (error) {
+      if (epoch !== sessionEpoch) return
+      console.warn('Unable to load author profile.', error)
+      showToast('作者主页加载失败')
+    } finally {
+      state.authorLoading = false
+    }
+  }
+
+  function closeAuthor() {
+    state.authorProfile = null
+  }
+
+  async function toggleFollow(userId: number) {
+    const epoch = sessionEpoch
+    const wasFollowing = state.followingIds.includes(userId)
+    if (wasFollowing) state.followingIds = state.followingIds.filter((id) => id !== userId)
+    else state.followingIds = [...state.followingIds, userId]
+    state.myFollowingCount = Math.max(0, state.myFollowingCount + (wasFollowing ? -1 : 1))
+    if (state.authorProfile?.userId === userId) {
+      state.authorProfile.isFollowing = !wasFollowing
+      state.authorProfile.followerCount = Math.max(0, state.authorProfile.followerCount + (wasFollowing ? -1 : 1))
+    }
+    try {
+      const result = await toggleRemoteFollow(userId)
+      state.followingIds = result.following
+        ? Array.from(new Set([...state.followingIds, userId]))
+        : state.followingIds.filter((id) => id !== userId)
+      if (state.authorProfile?.userId === userId) {
+        state.authorProfile.isFollowing = result.following
+        state.authorProfile.followerCount = result.follower_count
+      }
+      showToast(result.following ? '已关注' : '已取消关注')
+    } catch (error) {
+      if (epoch !== sessionEpoch) return
+      console.warn('Unable to toggle follow.', error)
+      if (wasFollowing) state.followingIds = Array.from(new Set([...state.followingIds, userId]))
+      else state.followingIds = state.followingIds.filter((id) => id !== userId)
+      state.myFollowingCount = Math.max(0, state.myFollowingCount + (wasFollowing ? 1 : -1))
+      if (state.authorProfile?.userId === userId) {
+        state.authorProfile.isFollowing = wasFollowing
+        state.authorProfile.followerCount = Math.max(0, state.authorProfile.followerCount + (wasFollowing ? 1 : -1))
+      }
+      showToast('操作失败，请稍后再试')
+    }
+  }
+
+  async function openChat(peerId: number) {
+    const epoch = sessionEpoch
+    if (state.backendStatus !== 'online') {
+      showToast('消息功能需要连接云端后使用')
+      return
+    }
+    try {
+      const conversation = await createConversation(peerId)
+      state.activeConversationId = conversation.id
+      state.chatPeer = conversation.peer
+      state.chatMessages = []
+      state.chatOpen = true
+      await loadMessages(conversation.id, 0)
+      if (epoch !== sessionEpoch) return
+      await markChatRead(conversation.id)
+    } catch (error) {
+      if (epoch !== sessionEpoch) return
+      console.warn('Unable to open conversation.', error)
+      showToast('会话打开失败')
+    }
+  }
+
+  async function loadMessages(conversationId: number, afterId = 0) {
+    const epoch = sessionEpoch
+    state.chatLoading = true
+    try {
+      const result = await fetchConversationMessages(conversationId, afterId)
+      if (afterId) {
+        const existing = new Set(state.chatMessages.map((item) => item.id))
+        const fresh = result.messages.filter((item) => !existing.has(item.id))
+        if (fresh.length) state.chatMessages = [...state.chatMessages, ...fresh]
+      } else {
+        state.chatMessages = result.messages
+      }
+      if (result.conversation.peer) state.chatPeer = result.conversation.peer
+    } catch (error) {
+      if (epoch !== sessionEpoch) return
+      console.warn('Unable to load messages.', error)
+    } finally {
+      if (epoch === sessionEpoch) state.chatLoading = false
+    }
+  }
+
+  async function markChatRead(conversationId: number) {
+    const epoch = sessionEpoch
+    try {
+      await markConversationRead(conversationId)
+      const item = state.conversations.find((conversation) => conversation.id === conversationId)
+      if (item) {
+        state.conversationsUnread = Math.max(0, state.conversationsUnread - item.unreadCount)
+        item.unreadCount = 0
+      }
+    } catch (error) {
+      if (epoch !== sessionEpoch) return
+      console.warn('Unable to mark conversation read.', error)
+    }
+  }
+
+  async function sendMessage(payload: { content?: string; kind?: 'text' | 'post'; postId?: number }) {
+    const epoch = sessionEpoch
+    const conversationId = state.activeConversationId
+    if (!conversationId) return
+    const content = (payload.content || '').trim()
+    if ((payload.kind ?? 'text') === 'text' && !content) return
+    try {
+      const message = await sendChatMessage(conversationId, { ...payload, content })
+      state.chatMessages = [...state.chatMessages, message]
+      const summary = message.kind === 'post' && message.post ? `[作品] ${message.post.title}` : content
+      const item = state.conversations.find((conversation) => conversation.id === conversationId)
+      if (item) {
+        item.lastMessage = summary
+        item.lastMessageAt = message.createdAt
+      }
+    } catch (error) {
+      if (epoch !== sessionEpoch) return
+      console.warn('Unable to send message.', error)
+      showToast('消息发送失败')
+    }
+  }
+
+  function closeChat() {
+    state.chatOpen = false
+    state.activeConversationId = null
+    state.chatPeer = null
+    state.chatMessages = []
+    void loadConversations()
+  }
+
+  function pollChat() {
+    if (!state.chatOpen || !state.activeConversationId) return
+    const epoch = sessionEpoch
+    const conversationId = state.activeConversationId
+    const lastId = state.chatMessages[state.chatMessages.length - 1]?.id ?? 0
+    void (async () => {
+      await loadMessages(conversationId, lastId)
+      if (lastId && epoch === sessionEpoch && state.activeConversationId === conversationId) await markChatRead(conversationId)
+    })()
+  }
+
+  function addWorkbenchHistory(look: Look, image?: string) {
+    const item: TryOnHistoryItem = {
+      id: `job-${Date.now()}`,
+      lookName: look.name,
+      createdAt: '刚刚',
+      status: 'success',
+      look: cloneLook(look),
+      image,
+    }
+    state.workbenchHistory = [item, ...state.workbenchHistory]
+    if (state.backendStatus === 'online') {
+      createRemoteTryonJob({
+        look_snapshot: {
+          name: look.name,
+          subtitle: look.subtitle,
+          shape: look.shape,
+          nails: look.hands,
+        },
+        fidelity_settings: { skin: true, shape: true, light: true },
+      }).catch((error) => {
+        console.warn('Unable to record remote try-on job.', error)
+      })
+    }
+  }
+
+  function openAssistantThread(threadId: string) {
+    state.activeThreadId = threadId
+    state.aiTyping = false
+  }
+
+  function createThread(title: string): AssistantThread {
+    const thread: AssistantThread = {
+      id: `thread-${Date.now()}`,
+      title: title.slice(0, 16) || '新的对话',
+      messages: [],
+      createdAt: Date.now(),
+    }
+    state.threads = [thread, ...state.threads]
+    state.activeThreadId = thread.id
+    return thread
+  }
+
+  function newAssistantThread() {
+    state.activeThreadId = null
+    state.aiTyping = false
+  }
+
+  async function sendAssistantMessage(raw: string) {
+    const epoch = sessionEpoch
+    const text = raw.trim()
+    if (!text || state.aiTyping) return
+    const thread = activeThread.value ?? createThread(text)
+    const userMessage: AssistantMessage = {
+      id: `msg-${Date.now()}`,
+      role: 'user',
+      content: text,
+      time: '刚刚',
+    }
+    thread.messages.push(userMessage)
+    state.aiTyping = true
+
+    const capturedThreadId = thread.id
+    const previousUserText = [...thread.messages]
+      .reverse()
+      .slice(1)
+      .find((message) => message.role === 'user')?.content
+    const previousIds = thread.messages.flatMap((message) => message.cards?.map((card) => card.postId) ?? [])
+    const followups = text.includes('黄皮') || text.includes('显白')
+      ? ['再深一点', '不要太红', '换一批']
+      : text.includes('通勤')
+        ? ['更日常一点', '想要显手长', '换一批']
+        : ['再温柔一点', '想更显白', '换一批']
+
+    if (state.backendStatus === 'online') {
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 450))
+        if (epoch !== sessionEpoch) return
+        let remoteThreadId = state.remoteThreadIds[capturedThreadId]
+        if (!remoteThreadId) {
+          const remoteThread = await createRemoteThread()
+          remoteThreadId = remoteThread.id
+          state.remoteThreadIds = {
+            ...state.remoteThreadIds,
+            [capturedThreadId]: remoteThreadId,
+          }
+        }
+        const result = await sendRemoteAssistantMessage(remoteThreadId, text)
+        const target = state.threads.find((item) => item.id === capturedThreadId)
+        if (!target) {
+          state.aiTyping = false
+          return
+        }
+        const remoteMessage = result.assistant_message
+        target.messages.push({
+          id: `msg-${Date.now()}-ai`,
+          role: 'assistant',
+          content: remoteMessage.content,
+          cards: (remoteMessage.cards || []).map((card) => ({
+            postId: String(card.post_id),
+            reason: card.reason,
+          })),
+          followups,
+          time: '刚刚',
+        })
+        state.aiTyping = false
+        return
+      } catch (error) {
+        if (epoch !== sessionEpoch) return
+        console.warn('Remote assistant failed, falling back to local RAG.', error)
+      }
+    }
+
+    setTimeout(() => {
+      if (epoch !== sessionEpoch) return
+      const target = state.threads.find((item) => item.id === capturedThreadId)
+      if (!target) {
+        state.aiTyping = false
+        return
+      }
+      const reply = buildLocalAssistantReply(
+        text,
+        allPosts.value,
+        previousIds,
+        previousUserText ?? '',
+      )
+      const assistantMessage: AssistantMessage = {
+        id: `msg-${Date.now()}-ai`,
+        role: 'assistant',
+        content: reply.content,
+        cards: reply.cards,
+        followups: reply.followups,
+        time: '刚刚',
+      }
+      target.messages.push(assistantMessage)
+      state.aiTyping = false
+    }, 900)
+  }
+
+  return {
+    state,
+    user: CURRENT_USER,
+    session,
+    loginWithPhone,
+    loginWithPassword,
+    registerWithPhone,
+    logout,
+    allPosts,
+    activeThread,
+    aiOpeners: AI_OPENERS,
+    showToast,
+    bootstrapRemote,
+    setTab,
+    getPost,
+    isLiked,
+    isFavorite,
+    getComments,
+    likePost,
+    favoritePost,
+    commentPost,
+    selectNail,
+    applyPolish,
+    applyFinish,
+    applyLine,
+    setShape,
+    setTryonScope,
+    setStudioScope,
+    applyLook,
+    saveCurrentLook,
+    saveDesignToWorks,
+    removeSavedLook,
+    deleteSavedLook,
+    loadSavedLooks,
+    saveMyProfile,
+    saveNewPassword,
+    openLinkedPost,
+    openPost,
+    closePost,
+    openWorkbench,
+    closeWorkbench,
+    openPublish,
+    closePublish,
+    openDesignResult,
+    closeDesignResult,
+    openAiTryOn,
+    closeAiTryOn,
+    openMembership,
+    closeMembership,
+    addSavedLook,
+    addRemotePost,
+    publishCurrentLook,
+    publishLook,
+    continueEditing,
+    markLookDraft,
+    loadPublishDrafts,
+    savePublishDraft,
+    removePublishDraft,
+    publishDraft,
+    openPublishDraft,
+    saveAiTryonResultDraft,
+    openAuthor,
+    closeAuthor,
+    toggleFollow,
+    loadConversations,
+    openChat,
+    closeChat,
+    pollChat,
+    sendMessage,
+    addWorkbenchHistory,
+    openAssistantThread,
+    newAssistantThread,
+    sendAssistantMessage,
+  }
+}
+
+function logout() {
+  persistState()
+  if (saveTimer) clearTimeout(saveTimer)
+  if (toastTimer) clearTimeout(toastTimer)
+  sessionEpoch += 1
+  accountStorageKey = null
+  remoteBootPromise = null
+  clearAuthToken()
+  Object.assign(CURRENT_USER, { id: '', userId: undefined, name: '', handle: '', initial: '', tone: '', bio: '', avatarUrl: undefined })
+  Object.assign(state, initialState())
+  session.status = 'guest'
+}
+
+onSessionExpired(logout)
+
+function persistState() {
+  if (!accountStorageKey) return
+  try {
+    const payload: PersistedState = {
+      currentLook: state.currentLook,
+      savedLooks: state.savedLooks,
+      userPosts: state.userPosts,
+      likedPostIds: state.likedPostIds,
+      favoritePostIds: state.favoritePostIds,
+      userComments: state.userComments,
+      skinTone: state.skinTone,
+      threads: state.threads,
+      workbenchHistory: state.workbenchHistory,
+      remoteLookIds: state.remoteLookIds,
+      pendingLookIds: state.pendingLookIds,
+      remoteThreadIds: state.remoteThreadIds,
+      publishDrafts: state.publishDrafts,
+    }
+    uni.setStorageSync(accountStorageKey, JSON.stringify(payload))
+  } catch (error) {
+    console.warn('Failed to persist local state', error)
+  }
+}
+
+let saveTimer: ReturnType<typeof setTimeout> | null = null
+watch(
+  () => [
+    state.currentLook,
+    state.savedLooks,
+    state.userPosts,
+    state.likedPostIds,
+    state.favoritePostIds,
+    state.userComments,
+    state.skinTone,
+    state.threads,
+    state.workbenchHistory,
+    state.remoteLookIds,
+    state.pendingLookIds,
+    state.remoteThreadIds,
+    state.publishDrafts,
+  ],
+  () => {
+    if (saveTimer) clearTimeout(saveTimer)
+    saveTimer = setTimeout(persistState, 240)
+  },
+  { deep: true },
+)
