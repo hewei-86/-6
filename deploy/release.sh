@@ -19,7 +19,7 @@ smoke() {
   local web_addr admin_addr
   web_addr=$(compose "$1" "$2" port web 80) || return
   admin_addr=$(compose "$1" "$2" port admin 80) || return
-  curl --fail --silent --show-error --retry 8 --retry-all-errors --retry-delay 2 --max-time 5 \
+  curl --fail --fail-early --silent --show-error --retry 8 --retry-all-errors --retry-delay 2 --max-time 5 \
     "http://$web_addr/" "http://$web_addr/api/v1/colors" "http://$admin_addr/" >/dev/null
 }
 
