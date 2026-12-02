@@ -562,11 +562,10 @@ export interface AiTryonJob {
 
 export function createAiTryonJob(payload: {
   hand_image: string
-  reference_image: string
   prompt?: string
   look_snapshot?: Record<string, unknown>
   shape?: string
-}): Promise<AiTryonJob> {
+} & ({ reference_image: string; design_hand?: never } | { design_hand: Hand; reference_image?: never })): Promise<AiTryonJob> {
   return apiRequest<AiTryonJob>('/ai-tryon/jobs', { method: 'POST', data: payload })
 }
 

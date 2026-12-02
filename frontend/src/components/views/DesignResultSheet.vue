@@ -45,7 +45,7 @@
 
       <view class="result-actions">
         <view class="primary-action" @tap="tryOn">
-          <text>继续编辑这套</text>
+          <text>试戴这套</text>
           <text class="action-arrow">↗</text>
         </view>
         <view class="secondary-action" @tap="publish">
@@ -57,9 +57,7 @@
       <view class="result-links">
         <text @tap="openWorks">去我的作品</text>
         <view class="link-divider"></view>
-        <text @tap="generateReal">生成实拍效果</text>
-        <view class="link-divider"></view>
-        <text @tap="app.closeDesignResult">继续调整</text>
+        <text @tap="app.closeDesignResult">继续编辑</text>
       </view>
     </view>
   </view>
@@ -93,8 +91,7 @@ const colorCount = computed(() => {
 })
 
 function tryOn() {
-  app.closeDesignResult()
-  app.applyLook(look.value, 'studio')
+  app.openSavedDesignTryOn(look.value.id)
 }
 
 function publish() {
@@ -107,10 +104,6 @@ function openWorks() {
   app.setTab('profile')
 }
 
-function generateReal() {
-  app.closeDesignResult()
-  app.openWorkbench()
-}
 </script>
 
 <style scoped>

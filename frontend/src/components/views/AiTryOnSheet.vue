@@ -13,7 +13,7 @@
       <view class="ai-wear-heading">
         <text class="wear-kicker">JIMENG · SEEDREAM 4.0</text>
         <text class="wear-title">把你的手，<br />交给一套新美甲。</text>
-        <text class="wear-desc">上传一张手照和一张美甲参考图，预览参考款在你手上的效果。</text>
+        <text class="wear-desc">{{ design ? '上传一张单手照片，预览保存的设计戴在自己手上的效果。' : '上传一张手照和一张美甲参考图，预览参考款在你手上的效果。' }}</text>
       </view>
 
       <view class="tryon-quota">
@@ -21,7 +21,27 @@
         <button class="quota-link" @tap="app.openMembership">会员中心 ›</button>
       </view>
 
-      <view class="upload-grid">
+      <view v-if="design" class="design-reference">
+        <text class="design-reference-name">{{ design.name }}</text>
+        <view v-if="differentHands" class="design-hand-picker" role="group" aria-label="选择试戴的手">
+          <text class="design-hand-hint">左右手款式不同，选与照片对应的一只手</text>
+          <view class="design-hand-options">
+            <button v-for="hand in handOptions" :key="hand.id" class="design-hand-option"
+              :class="{ selected: selectedHand === hand.id }" :aria-pressed="selectedHand === hand.id"
+              :disabled="generating || Boolean(resultUrl)" @tap="selectedHand = hand.id">{{ hand.label }}</button>
+          </view>
+        </view>
+        <view v-if="designHand" class="design-fingers">
+          <view v-for="(nail, index) in design.hands[designHand]" :key="index" class="design-finger">
+            <view class="design-nail">
+              <NailView :design="nail" :shape="design.shape" variant="fill" />
+            </view>
+            <text>{{ fingerLabels[index] }}</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="upload-grid" :class="{ 'single-upload': Boolean(design) }">
         <view class="upload-card" :class="{ filled: handPreview }" @tap="pickImage('hand')">
           <image v-if="handPreview" class="upload-preview" :src="handPreview" mode="aspectFill" />
           <view v-else class="upload-empty">
@@ -35,7 +55,7 @@
           </view>
         </view>
 
-        <view class="upload-card" :class="{ filled: referencePreview }" @tap="pickImage('reference')">
+        <view v-if="!design" class="upload-card" :class="{ filled: referencePreview }" @tap="pickImage('reference')">
           <image v-if="referencePreview" class="upload-preview" :src="referencePreview" mode="aspectFill" />
           <view v-else class="upload-empty">
             <view class="upload-plus">＋</view>
@@ -51,7 +71,7 @@
 
       <view class="wear-tips">
         <view class="tip-dot"></view>
-        <text>手照请避免滤镜和严重阴影；参考图越清晰，甲面细节保留得越好。</text>
+        <text>{{ design ? '请拍清一只手的五片指甲。试戴会按原设计的五指顺序匹配款式。' : '手照请避免滤镜和严重阴影；参考图越清晰，甲面细节保留得越好。' }}</text>
       </view>
 
       <view class="prompt-card">
@@ -106,7 +126,7 @@
       <button v-if="!resultUrl" class="generate-button" :disabled="!canGenerate || generating || remainingQuota === 0" @tap="generate">
         <view class="generate-copy">
           <text class="generate-title">{{ generating ? '正在生成上手图…' : remainingQuota === 0 ? '试戴次数已用完' : '开始生成' }}</text>
-          <text class="generate-note">{{ generating ? '正在生成并检查构图' : '上传手照和参考图即可试戴' }}</text>
+          <text class="generate-note">{{ generating ? '正在生成并检查构图' : design ? '使用已保存作品进行单手试戴' : '上传手照和参考图即可试戴' }}</text>
         </view>
         <text class="generate-arrow">{{ generating ? '…' : '↗' }}</text>
       </button>
@@ -122,6 +142,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import NailView from '../NailView.vue'
 import { useAppStore } from '../../composables/useAppStore'
 import {
   ApiError,
@@ -134,7 +155,9 @@ import {
 } from '../../services/api'
 import { imageToDataUrl } from '../../utils/image'
 import { saveImageToDevice } from '../../utils/download'
+import type { Hand, Look, NailDesign } from '../../types'
 
+const props = defineProps<{ design?: Look | null }>()
 const app = useAppStore()
 const s = app.state
 
@@ -159,11 +182,33 @@ const downloading = ref(false)
 const publishing = ref(false)
 const elapsed = ref(0)
 const remainingQuota = ref<number | null>(null)
+const selectedHand = ref<Hand | null>(null)
+const handOptions: Array<{ id: Hand; label: string }> = [
+  { id: 'left', label: '左手' },
+  { id: 'right', label: '右手' },
+]
+const fingerLabels = ['拇指', '食指', '中指', '无名指', '小指']
 
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let elapsedTimer: ReturnType<typeof setInterval> | null = null
 
-const canGenerate = computed(() => Boolean(handData.value && referenceData.value))
+function fingerAppearance(nail: NailDesign) {
+  return [
+    nail.color.hex.toLowerCase(), nail.finish, nail.decor, nail.line || 'none',
+    (nail.ornaments || []).map(({ kind, x, y, size, angle }) => [kind, x, y, size, angle]),
+  ]
+}
+
+const differentHands = computed(() => {
+  if (!props.design) return false
+  const { left, right } = props.design.hands
+  return JSON.stringify(left.map(fingerAppearance)) !== JSON.stringify(right.map(fingerAppearance))
+})
+const designHand = computed<Hand | null>(() => {
+  if (!props.design) return null
+  return differentHands.value ? selectedHand.value : 'right'
+})
+const canGenerate = computed(() => Boolean(handData.value && (props.design ? designHand.value : referenceData.value)))
 
 async function refreshQuota() {
   try {
@@ -265,6 +310,8 @@ async function pollJob(id: number) {
 
 async function generate() {
   if (!canGenerate.value || generating.value || remainingQuota.value === 0) return
+  const look = props.design ?? s.currentLook
+  const hand = designHand.value
   generating.value = true
   errorMessage.value = ''
   resultUrl.value = ''
@@ -276,17 +323,19 @@ async function generate() {
     elapsed.value += 1
   }, 1000)
   try {
-    const job = await createAiTryonJob({
+    const input = {
       hand_image: handData.value,
-      reference_image: referenceData.value,
       prompt: prompt.value.trim(),
       look_snapshot: {
-        name: s.currentLook.name,
-        shape: s.currentLook.shape,
-        nails: s.currentLook.hands,
+        name: look.name,
+        shape: look.shape,
+        nails: look.hands,
       },
-      shape: s.currentLook.shape,
-    })
+      shape: look.shape,
+    }
+    const job = await createAiTryonJob(hand
+      ? { ...input, design_hand: hand }
+      : { ...input, reference_image: referenceData.value })
     jobId.value = job.id
     status.value = job.status
     if (typeof job.remaining_quota === 'number') remainingQuota.value = job.remaining_quota
@@ -436,6 +485,40 @@ onUnmounted(stopTimers)
 .wear-title { display: block; margin-top: 10px; font-family: 'Noto Serif SC', serif; font-size: 30px; line-height: 1.35; letter-spacing: -0.02em; }
 .wear-desc { display: block; margin-top: 12px; font-size: 12px; line-height: 1.8; color: #76665a; }
 .upload-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.upload-grid.single-upload { grid-template-columns: minmax(0, 1fr); }
+.design-reference {
+  margin-bottom: 14px;
+  padding: 14px;
+  border: 1px solid #e4d1bf;
+  border-radius: 16px;
+  background: #fffbf6;
+}
+.design-reference-name { display: block; font-size: 14px; font-weight: 600; }
+.design-hand-picker { margin-top: 10px; }
+.design-hand-hint { display: block; color: #795d47; font-size: 11px; }
+.design-hand-options { display: flex; gap: 8px; margin-top: 8px; }
+.design-hand-option {
+  margin: 0;
+  padding: 0 15px;
+  min-height: 36px;
+  border: 1px solid #dbc5b1;
+  border-radius: 20px;
+  background: #f7eee3;
+  color: #634733;
+  font-size: 12px;
+  line-height: 34px;
+}
+.design-hand-option.selected { border-color: #6e4935; background: #6e4935; color: #fff6ed; }
+.design-fingers { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; margin-top: 12px; }
+.design-finger {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  color: #674b39;
+  font-size: 11px;
+}
+.design-nail { width: 31px; height: 62px; }
 .upload-card {
   position: relative;
   height: 174px;

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import mimetypes
 import uuid
 from datetime import datetime
@@ -21,6 +22,7 @@ from ..membership_service import charge_tryon_quota, remaining_tryons
 from ..models import Look, Post, PostDraft, TryonJob, User
 from ..schemas import AiTryonCreateRequest, AiTryonPublishRequest, TryonDraftRequest
 from ..serializers import iso, look_public, post_public
+from ..tryon_design import render_design_reference
 from .post_drafts import DRAFT_LIMIT, _draft_public
 
 router = APIRouter(prefix="/api/v1/ai-tryon", tags=["ai-tryon"])
@@ -59,9 +61,16 @@ def create_ai_tryon_job(
 
     token = uuid.uuid4().hex
     hand_url = None
+    design_instructions = ""
+    shape = payload.shape
     try:
+        reference = payload.reference_image
+        if payload.design_hand:
+            shape = payload.look_snapshot.get("shape", shape)
+            reference_png, design_instructions = render_design_reference(payload.look_snapshot, payload.design_hand, shape)
+            reference = "data:image/png;base64," + base64.b64encode(reference_png).decode()
         hand_url, _, _ = save_input_image(current.id, token, "hand", payload.hand_image)
-        reference_url, _, _ = save_input_image(current.id, token, "reference", payload.reference_image)
+        reference_url, _, _ = save_input_image(current.id, token, "reference", reference)
     except ValueError as exc:
         if hand_url:
             _local_path(hand_url).unlink(missing_ok=True)
@@ -72,7 +81,10 @@ def create_ai_tryon_job(
         hand_asset_url=hand_url,
         reference_asset_url=reference_url,
         look_snapshot=payload.look_snapshot,
-        fidelity_settings={"prompt": payload.prompt, "shape": payload.shape},
+        fidelity_settings={
+            "prompt": payload.prompt, "shape": shape,
+            "design_hand": payload.design_hand, "design_instructions": design_instructions,
+        },
         status="submitted",
         provider="jimeng",
     )

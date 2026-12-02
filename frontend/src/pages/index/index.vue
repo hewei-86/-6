@@ -8,14 +8,14 @@
         <CommunityView v-else-if="s.activeTab === 'community'" />
         <AiView v-else-if="s.activeTab === 'ai'" />
         <StudioView v-else-if="s.activeTab === 'studio'" />
-        <MessagesView v-else-if="s.activeTab === 'messages'" />
         <ProfileView v-else />
       </view>
 
       <PostDetailView v-if="s.postDetailId" />
       <PublishSheet v-if="s.publishOpen" />
       <DesignResultSheet v-if="s.designResultOpen" />
-      <AiTryOnSheet v-if="s.aiTryOnOpen" />
+      <AiTryOnSheet v-if="s.aiTryOnOpen" :design="s.aiTryOnLook" />
+      <MessagesView v-if="s.messagesOpen" />
       <AuthorView v-if="s.authorProfile || s.authorLoading" />
       <ChatView v-if="s.chatOpen" />
       <MembershipSheet v-if="s.membershipOpen" @close="app.closeMembership" />
@@ -55,7 +55,8 @@ const pageVisible = ref(true)
 onShow(() => { pageVisible.value = true })
 onHide(() => { pageVisible.value = false })
 const hasOverlay = computed(() => Boolean(
-  s.postDetailId || s.publishOpen || s.designResultOpen || s.aiTryOnOpen || s.authorProfile || s.authorLoading || s.chatOpen || s.membershipOpen
+  s.postDetailId || s.publishOpen || s.designResultOpen || s.aiTryOnOpen || s.messagesOpen ||
+    s.authorProfile || s.authorLoading || s.chatOpen || s.membershipOpen
 ))
 </script>
 

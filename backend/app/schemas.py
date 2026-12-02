@@ -1,6 +1,6 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 
 class DemoLoginRequest(BaseModel):
@@ -121,10 +121,17 @@ class ColorUpdateRequest(BaseModel):
 
 class AiTryonCreateRequest(BaseModel):
     hand_image: str = Field(min_length=100)
-    reference_image: str = Field(min_length=100)
+    reference_image: str | None = Field(default=None, min_length=100)
+    design_hand: Literal["left", "right"] | None = None
     prompt: str = Field(default="", max_length=800)
     look_snapshot: dict = Field(default_factory=dict)
     shape: str = "almond"
+
+    @model_validator(mode="after")
+    def validate_reference(self):
+        if (self.reference_image is None) == (self.design_hand is None):
+            raise ValueError("请使用一张美甲参考图，或选择一只手的已保存设计")
+        return self
 
 
 class AiTryonPublishRequest(BaseModel):

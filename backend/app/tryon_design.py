@@ -1,0 +1,175 @@
+import re
+from io import BytesIO
+from math import cos, pi, sin
+from random import Random
+from typing import Any
+
+from PIL import Image, ImageColor, ImageDraw, ImageFont
+
+
+FINGERS = (
+    ("拇指", "THUMB"), ("食指", "INDEX"), ("中指", "MIDDLE"),
+    ("无名指", "RING"), ("小指", "PINKY"),
+)
+SHAPES = {"almond": "杏仁甲", "squoval": "方圆甲", "square": "方形甲", "coffin": "芭蕾甲"}
+FINISHES = {"gloss": "亮面", "cat": "猫眼", "matte": "磨砂", "french": "法式", "chrome": "镜面", "pearl": "珠光", "glitter": "细闪"}
+LINES = {"french": "法式边", "sweep": "侧扫弧线", "cross": "交叉线", "wave": "波浪线"}
+DECORS = {"pearl": "珍珠", "gold": "金箔", "star": "星芒", "line": "细线"}
+CHARMS = {
+    "drop": "水滴钻", "gem": "方钻", "silver": "碎银箔", "chain": "细金链", "moon": "月牙",
+    "bow": "蝴蝶结", "shell": "贝壳片", "flower": "小花", "bead": "单颗珍珠",
+}
+PLATE_SIZE = (116, 212)
+
+
+def _option(value: Any, options: dict, default: str = "") -> str:
+    return value if isinstance(value, str) and value in options else default
+
+
+def _nails_for(snapshot: dict, hand: str) -> list[dict]:
+    hands = snapshot.get("nails")
+    nails = hands.get(hand) if isinstance(hands, dict) else None
+    if not isinstance(nails, list) or len(nails) != len(FINGERS) or not all(isinstance(nail, dict) for nail in nails):
+        raise ValueError("这件作品缺少所选手的五片甲面设计")
+    return nails
+
+
+def _charms_for(nail: dict) -> list[dict]:
+    items = nail.get("ornaments")
+    return [
+        item for item in items[:5]
+        if isinstance(item, dict) and _option(item.get("kind"), CHARMS)
+    ] if isinstance(items, list) else []
+
+
+def _percent(value: Any, default: float) -> float:
+    if type(value) in (int, float) and -360 <= value <= 360:
+        return max(0, min(100, value))
+    return default
+
+
+def _plate_mask(shape: str) -> Image.Image:
+    mask = Image.new("L", PLATE_SIZE)
+    draw = ImageDraw.Draw(mask)
+    if shape == "almond":
+        draw.polygon([
+            (58, 3), (82, 24), (100, 55), (109, 94), (111, 158), (104, 191),
+            (85, 206), (58, 210), (31, 206), (12, 191), (5, 158), (7, 94), (16, 55), (34, 24),
+        ], fill=255)
+    elif shape == "coffin":
+        draw.polygon([(25, 5), (91, 5), (114, 158), (104, 194), (82, 209),
+                      (34, 209), (12, 194), (2, 158)], fill=255)
+    else:
+        draw.rounded_rectangle((3, 3, 112, 209), radius=24 if shape == "squoval" else 9, fill=255)
+    return mask
+
+
+def _draw_charm(draw: ImageDraw.ImageDraw, kind: str, x: float, y: float, radius: float, angle: Any) -> None:
+    angle = angle if type(angle) in (int, float) and -180 <= angle <= 180 else 0
+    theta = angle * pi / 180
+
+    def orient(points):
+        return [(x + radius * (a * cos(theta) - b * sin(theta)),
+                 y + radius * (a * sin(theta) + b * cos(theta))) for a, b in points]
+
+    if kind == "bow":
+        draw.polygon(orient([(-1, -.7), (0, -.25), (1, -.7), (.8, .78), (0, .25), (-.8, .78)]),
+                     fill="#F6DAC1", outline="#8A6651", width=2)
+        draw.ellipse((x - 3, y - 3, x + 3, y + 3), fill="#FFFAF2")
+    elif kind == "chain":
+        for cx, cy in orient([(-.9, 0), (-.45, 0), (0, 0), (.45, 0), (.9, 0)]):
+            r = radius * .29
+            draw.ellipse((cx-r, cy-r, cx+r, cy+r), outline="#D9A84E", width=3)
+    elif kind == "moon":
+        draw.arc((x-radius, y-radius, x+radius, y+radius), 30, 295, fill="#F2CF81", width=5)
+    elif kind == "flower":
+        for i in range(5):
+            a = i * 2 * pi / 5
+            cx, cy = x + .56 * radius * cos(a), y + .56 * radius * sin(a)
+            r = .44 * radius
+            draw.ellipse((cx-r, cy-r, cx+r, cy+r), fill="#FFF5EB", outline="#BB8D76")
+        draw.ellipse((x-3, y-3, x+3, y+3), fill="#E1AB56")
+    elif kind == "bead":
+        draw.ellipse((x-radius, y-radius, x+radius, y+radius), fill="#F3EEE1", outline="#A48B6D", width=2)
+        r = radius * .38
+        draw.ellipse((x-r, y-r*1.5, x+r*.5, y+r*.2), fill="#FFFFFF")
+    else:
+        corners = {
+            "drop": [(0, -1), (.7, .1), (.54, .74), (0, 1), (-.54, .74), (-.7, .1)],
+            "gem": [(-.78, -.78), (.78, -.78), (.78, .78), (-.78, .78)],
+            "silver": [(-1, -.13), (-.46, -.82), (.85, -.55), (1, .08), (.3, .78), (-.64, .58)],
+            "shell": [(0, -.9), (.55, -.65), (1, .2), (.55, .8), (-.55, .8), (-1, .2), (-.55, -.65)],
+        }[kind]
+        draw.polygon(orient(corners), fill="#E8E1F1", outline="#896F87", width=2)
+        draw.line(orient([(-.42, -.1), (0, -.53), (.46, -.19)]), fill="#FFFCF3", width=2)
+
+
+def _paint_nail(hex_color: str, finish: str, line: str, decor: str, charms: list[dict]) -> Image.Image:
+    width, height = PLATE_SIZE
+    plate = Image.new("RGB", PLATE_SIZE, ImageColor.getrgb(hex_color))
+    draw = ImageDraw.Draw(plate, "RGBA")
+    for x in range(width):
+        shade = 13 + round(47 * (2 * x / width - 1) ** 2)
+        draw.line((x, 0, x, height), fill=(53, 25, 32, shade))
+    if finish in {"gloss", "pearl", "chrome"}:
+        opacity = {"gloss": 90, "pearl": 135, "chrome": 195}[finish]
+        draw.rounded_rectangle((28, 24, 40, 154), radius=6, fill=(255, 247, 251, opacity))
+    if finish == "cat":
+        draw.line((4, 145, 112, 69), fill=(255, 235, 201, 150), width=14)
+    if finish == "french" or line == "french":
+        draw.ellipse((-10, -80, width+10, 58), fill=(255, 246, 232, 220))
+    line_points = {
+        "sweep": [(4, 156), (37, 125), (74, 105), (113, 103)],
+        "cross": [(0, 137), (90, 88), (113, 110), (30, 152)],
+        "wave": [(1, 130), (29, 104), (62, 119), (90, 128), (115, 102)],
+    }
+    if line in line_points or decor == "line":
+        draw.line(line_points.get(line, line_points["sweep"]), fill=(247, 224, 176, 225), width=3, joint="curve")
+    if finish == "glitter" or decor in {"gold", "star"}:
+        rng = Random(12)
+        for _ in range(48 if finish == "glitter" else 12):
+            x, y = rng.randrange(13, width-12), rng.randrange(24, height-20)
+            draw.ellipse((x, y, x+3, y+3), fill=(255, 226, 151, 210))
+    if decor == "pearl":
+        _draw_charm(draw, "bead", width*.48, height*.75, 8, 0)
+    for item in charms:
+        x = width * _percent(item.get("x"), 50) / 100
+        y = height * _percent(item.get("y"), 47) / 100
+        radius = width * max(12, min(54, _percent(item.get("size"), 24))) / 200
+        _draw_charm(draw, item["kind"], x, y, radius, item.get("angle"))
+    return plate
+
+
+def render_design_reference(snapshot: dict, hand: str, shape: str) -> tuple[bytes, str]:
+    nails = _nails_for(snapshot, hand)
+    if not _option(shape, SHAPES):
+        raise ValueError("这件作品的甲型需要重新保存")
+    canvas = Image.new("RGB", (912, 328), "#F8F3EA")
+    ink = ImageDraw.Draw(canvas)
+    font = ImageFont.load_default(size=19)
+    mask = _plate_mask(shape)
+    specifications = []
+    for index, ((finger, label), nail) in enumerate(zip(FINGERS, nails, strict=True)):
+        color = nail.get("color")
+        raw_hex = color.get("hex") if isinstance(color, dict) else None
+        if not isinstance(raw_hex, str) or not re.fullmatch(r"#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?", raw_hex):
+            raise ValueError(f"{finger}的色号需要重新保存")
+        hex_color = raw_hex.upper()
+        finish = _option(nail.get("finish"), FINISHES, "gloss")
+        line = _option(nail.get("line"), LINES)
+        decor = _option(nail.get("decor"), DECORS)
+        charms = _charms_for(nail)
+        center = 104 + index * 176
+        canvas.paste(_paint_nail(hex_color, finish, line, decor, charms), (center - 58, 44), mask)
+        ink.text((center, 276), f"{index + 1} {label}", fill="#40312C", font=font, anchor="mt")
+        ornaments = [
+            f"{CHARMS[item['kind']]}（从左{_percent(item.get('x'), 50):g}%，从甲尖{_percent(item.get('y'), 47):g}%）"
+            for item in charms
+        ]
+        details = "、".join(filter(None, [FINISHES[finish], LINES.get(line), DECORS.get(decor), *ornaments]))
+        specifications.append(f"{index + 1}号{finger} {hex_color} {details}")
+    with BytesIO() as buffer:
+        canvas.save(buffer, format="PNG")
+        data = buffer.getvalue()
+    instructions = "；".join(specifications)
+    return data, f"设计甲型为{SHAPES[shape]}，甲尖长度按原手照的手指比例自然延伸。{instructions}。"

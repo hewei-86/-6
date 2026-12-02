@@ -1,6 +1,7 @@
 <template>
   <scroll-view scroll-y class="messages-scroll" :show-scrollbar="false">
     <view class="messages-page">
+      <button class="messages-back" @tap="app.closeMessages">‹ 返回我的</button>
       <view class="messages-head">
         <view>
           <text class="messages-kicker">PRIVATE NOTES</text>
@@ -93,8 +94,23 @@ onUnmounted(() => {
 
 <style scoped>
 .messages-scroll {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
   height: 100%;
   background: #f8f1e7;
+}
+
+.messages-back {
+  margin: 0 0 14px;
+  padding: 0 12px;
+  height: 36px;
+  border: 1px solid #e2d0be;
+  border-radius: 18px;
+  color: #77533c;
+  background: #fffbf6;
+  line-height: 34px;
+  font-size: 12px;
 }
 
 .messages-page {

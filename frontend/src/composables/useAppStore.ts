@@ -127,6 +127,8 @@ interface AppState {
   publishDraftsLoaded: boolean
   designResultOpen: boolean
   aiTryOnOpen: boolean
+  aiTryOnLook: Look | null
+  messagesOpen: boolean
   membershipOpen: boolean
   authorProfile: AuthorProfile | null
   authorLoading: boolean
@@ -160,7 +162,7 @@ interface AppState {
 
 function initialState(): AppState {
   return {
-    activeTab: 'studio',
+    activeTab: 'community',
     currentLook: cloneLook(DEFAULT_LOOK),
     savedLooks: [],
     userPosts: [],
@@ -184,6 +186,8 @@ function initialState(): AppState {
     publishDraftsLoaded: false,
     designResultOpen: false,
     aiTryOnOpen: false,
+    aiTryOnLook: null,
+    messagesOpen: false,
     membershipOpen: false,
     authorProfile: null,
     authorLoading: false,
@@ -390,9 +394,19 @@ export function useAppStore() {
     state.designResultOpen = false
     state.workbenchOpen = false
     state.aiTryOnOpen = false
+    state.aiTryOnLook = null
+    state.messagesOpen = false
     state.membershipOpen = false
     state.authorProfile = null
-    if (tab === 'messages') void loadConversations()
+    if (tab === 'profile') void loadConversations()
+  }
+
+  function openMessages() {
+    state.messagesOpen = true
+  }
+
+  function closeMessages() {
+    state.messagesOpen = false
   }
 
   function getPost(postId: string): CommunityPost | undefined {
@@ -872,6 +886,7 @@ export function useAppStore() {
   }
 
   function openAiTryOn() {
+    state.aiTryOnLook = null
     state.aiTryOnOpen = true
     state.postDetailId = null
     state.publishOpen = false
@@ -879,8 +894,16 @@ export function useAppStore() {
     state.workbenchOpen = false
   }
 
+  function openSavedDesignTryOn(id: string) {
+    const look = state.savedLooks.find((item) => item.id === id)
+    if (!look || look.source === 'ai-tryon') return
+    openAiTryOn()
+    state.aiTryOnLook = cloneLook(look)
+  }
+
   function closeAiTryOn() {
     state.aiTryOnOpen = false
+    state.aiTryOnLook = null
   }
 
   function openMembership() {
@@ -1621,7 +1644,10 @@ export function useAppStore() {
     openDesignResult,
     closeDesignResult,
     openAiTryOn,
+    openSavedDesignTryOn,
     closeAiTryOn,
+    openMessages,
+    closeMessages,
     openMembership,
     closeMembership,
     addSavedLook,

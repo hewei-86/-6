@@ -1,4 +1,4 @@
-export type TabKey = 'nearby' | 'community' | 'ai' | 'studio' | 'messages' | 'profile'
+export type TabKey = 'nearby' | 'community' | 'ai' | 'studio' | 'profile'
 export type Hand = 'left' | 'right'
 export type NailShape = 'almond' | 'squoval' | 'square' | 'coffin'
 export type Finish = 'gloss' | 'cat' | 'matte' | 'french' | 'chrome' | 'pearl' | 'glitter'

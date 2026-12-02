@@ -8,8 +8,8 @@
     <view class="artwork-halo" :style="{ background: theme.halo }"></view>
     <view class="artwork-arc" :style="{ borderColor: theme.accent }"></view>
     <view class="artwork-arc arc-two" :style="{ borderColor: theme.accent }"></view>
-    <text class="artwork-kicker" :style="{ color: theme.muted }">{{ theme.label }}</text>
-    <text class="artwork-index" :style="{ color: theme.ink }">{{ indexLabel }}</text>
+    <text v-if="showLabels" class="artwork-kicker" :style="{ color: theme.muted }">{{ theme.label }}</text>
+    <text v-if="showLabels" class="artwork-index" :style="{ color: theme.ink }">{{ indexLabel }}</text>
 
     <view class="nail-fan">
       <view
@@ -45,11 +45,13 @@ const props = withDefaults(
     look: Look
     variant?: 'card' | 'detail' | 'mini' | 'poster'
     showName?: boolean
+      showLabels?: boolean
     indexLabel?: string
   }>(),
   {
     variant: 'card',
     showName: false,
+    showLabels: true,
     indexLabel: 'N° 01',
   },
 )

@@ -95,7 +95,7 @@ def _data_uri(path: Path) -> str:
     return f"data:{mime};base64,{encoded}"
 
 
-def _prompt_for(user_prompt: str, *, retry: bool = False) -> str:
+def _prompt_for(user_prompt: str, *, retry: bool = False, design_instructions: str = "") -> str:
     base = (
         "在第一张手部照片上做写实美甲试戴。第一张是原始底图，完整保留它的画幅、拍摄方向、"
         "手势、每根手指的角度和位置、手型、肤色、关节纹理、戒指、袖口、背景和环境光线。"
@@ -108,6 +108,14 @@ def _prompt_for(user_prompt: str, *, retry: bool = False) -> str:
             "严格按第一张原照做局部修改。原图中每根手指伸直或弯曲的状态、掌心或手背朝向、"
             "手在画面中的位置及袖口和背景都必须保持原样。按原手照的五指位置呈现款式。"
         ) + base
+    if design_instructions:
+        base += (
+            "图二是五片已设计的甲片，从左至右标有1拇指、2食指、3中指、4无名指、5小指。"
+            "按图一的真实手指名称逐一匹配，画面左右或拍摄角度变化也按手指名称匹配。"
+            "每指的颜色、材质、线条和饰品保持独立，不能交换、重复；只给图一清晰可见的指甲试戴。"
+            "成图中去掉图二的文字和标签。以下逐指设计优先于补充要求。"
+            + design_instructions
+        )
     extra = user_prompt.strip()
     return f"{base} 甲面补充要求（只应用于指甲）：{extra}" if extra else base
 
@@ -200,7 +208,9 @@ def run_ai_tryon_job(job_id: int) -> None:
 
         hand_path = _local_path(job.hand_asset_url)
         reference_path = _local_path(job.reference_asset_url)
-        user_prompt = str((job.fidelity_settings or {}).get("prompt", ""))
+        fidelity = job.fidelity_settings or {}
+        user_prompt = str(fidelity.get("prompt", ""))
+        design_instructions = str(fidelity.get("design_instructions") or "")
         hand = _read_fitting_photo(hand_path)
         payload = {
             "model": settings.jimeng_model,
@@ -218,7 +228,7 @@ def run_ai_tryon_job(job_id: int) -> None:
                 response = client.post(
                     f"{settings.jimeng_base_url.rstrip('/')}/images/generations",
                     headers=_request_headers(),
-                    json={**payload, "prompt": _prompt_for(user_prompt, retry=retry)},
+                    json={**payload, "prompt": _prompt_for(user_prompt, retry=retry, design_instructions=design_instructions)},
                 )
                 body = response.json() if response.content else {}
                 if response.status_code >= 400 or body.get("error"):

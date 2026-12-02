@@ -11,7 +11,7 @@
         class="nav-item"
         :class="{ active: active === item.key, 'nav-ai': item.key === 'ai' }"
         :aria-current="active === item.key ? 'page' : undefined"
-        :aria-label="item.key === 'messages' && unread ? `消息，${unread} 条未读` : item.label"
+        :aria-label="item.key === 'profile' && unread ? `我的，${unread} 条未读消息` : item.label"
         :disabled="covered"
         hover-class="none"
         @tap="$emit('change', item.key)"
@@ -36,15 +36,10 @@
             <view class="palette-hole"></view>
           </view>
 
-          <view v-else-if="item.key === 'messages'" class="nav-icon icon-message">
-            <view class="message-bubble"></view>
-            <view class="message-tail"></view>
-            <view v-if="unread" class="nav-badge">{{ unread > 9 ? '9+' : unread }}</view>
-          </view>
-
           <view v-else class="nav-icon icon-profile">
             <view class="profile-head"></view>
             <view class="profile-body"></view>
+            <view v-if="unread" class="nav-unread-dot" aria-hidden="true"></view>
           </view>
         </view>
         <text class="nav-label">{{ item.label }}</text>
@@ -61,11 +56,10 @@ defineProps<{ active: TabKey; unread?: number; covered?: boolean }>()
 defineEmits<{ (event: 'change', tab: TabKey): void }>()
 
 const items: Array<{ key: TabKey; label: string }> = [
-  { key: 'studio', label: '创作' },
   { key: 'community', label: '社区' },
+  { key: 'studio', label: '创作' },
   { key: 'ai', label: 'AI' },
   { key: 'nearby', label: '附近' },
-  { key: 'messages', label: '消息' },
   { key: 'profile', label: '我的' },
 ]
 </script>
@@ -268,41 +262,14 @@ const items: Array<{ key: TabKey; label: string }> = [
   border: 1px solid currentColor;
 }
 
-.icon-message .message-bubble {
+.nav-unread-dot {
   position: absolute;
-  left: 1px;
-  top: 3px;
-  width: 17px;
-  height: 12px;
-  border: 1.3px solid currentColor;
-  border-radius: 6px;
-}
-
-.icon-message .message-tail {
-  position: absolute;
-  left: 5px;
-  bottom: 3px;
-  width: 5px;
-  height: 5px;
-  border-left: 1.3px solid currentColor;
-  border-bottom: 1.3px solid currentColor;
-  transform: skewX(-18deg);
-}
-
-.nav-badge {
-  position: absolute;
-  top: -4px;
-  right: -8px;
-  min-width: 13px;
-  height: 13px;
-  padding: 0 3px;
-  border-radius: 7px;
+  top: -1px;
+  right: -4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
   background: #a8503f;
-  color: #fff5ec;
-  font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
-  font-size: 7px;
-  line-height: 13px;
-  text-align: center;
 }
 
 .icon-profile .profile-head {
