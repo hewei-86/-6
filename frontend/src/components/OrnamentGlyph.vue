@@ -7,7 +7,7 @@
           :class="{ crossing: n % 2 === 0 }"
           :style="{ left: (n * 15 - 9) + '%', top: (35 + (2 - Math.abs(3 - n)) * 6) + '%' }"></view>
       </template>
-      <view v-else-if="kind === 'drop' || kind === 'gem'" class="gem-glint"></view>
+      <view v-else-if="kind === 'drop' || kind === 'gem' || kind === 'crystal'" class="gem-glint"></view>
     </view>
   </view>
 </template>
@@ -45,20 +45,21 @@ defineProps<{ kind: OrnamentKind }>()
 .jewel-face::before, .jewel-face::after { content: ''; position: absolute; box-sizing: border-box; }
 
 .jewel-gem { --stone-turn: 12deg; --stone-radius: 14%; --setting: 12%; --table: 18%; }
+.jewel-crystal { --stone-turn: 0deg; --stone-radius: 50%; --setting: 10%; --table: 17%; }
 .jewel-drop {
   --stone-turn: 45deg;
   --stone-radius: 9% 54% 54% 54%;
   --setting: 13% 19%;
   --table: 19% 24%;
 }
-.jewel-drop .jewel-face::before, .jewel-gem .jewel-face::before {
+.jewel-drop .jewel-face::before, .jewel-gem .jewel-face::before, .jewel-crystal .jewel-face::before {
   inset: var(--setting);
   border-radius: var(--stone-radius);
   transform: rotate(var(--stone-turn));
   background: linear-gradient(143deg, #fff5d7 10%, #a68b64 28%, #e5cd9f 47%, #584f49 75%, #c6ad8a 94%);
   box-shadow: .4px .8px .8px #42291e75;
 }
-.jewel-drop .jewel-face::after, .jewel-gem .jewel-face::after {
+.jewel-drop .jewel-face::after, .jewel-gem .jewel-face::after, .jewel-crystal .jewel-face::after {
   inset: var(--table);
   border-radius: var(--stone-radius);
   transform: rotate(var(--stone-turn));
@@ -118,6 +119,18 @@ defineProps<{ kind: OrnamentKind }>()
   z-index: 1;
 }
 
+.jewel-silver-ribbon {
+  --shadow-top: 45%;
+  --shadow-width: 95%;
+}
+.jewel-silver-ribbon .jewel-contact { height: 10%; }
+.jewel-silver-ribbon .jewel-face::before {
+  inset: 44% 5% 43%;
+  border-radius: 65% 31% 49% 64% / 60% 72% 59% 41%;
+  background: linear-gradient(180deg, #647588, #edfaff 30%, #afc3d1 50%, #526777 76%, #e2f4fc);
+  box-shadow: .2px .65px .55px #34495386;
+}
+
 .jewel-silver .jewel-face::before, .jewel-silver .jewel-face::after {
   inset: 21% 37% 31% 14%;
   border-radius: 67% 14% 46% 18%;
@@ -170,5 +183,59 @@ defineProps<{ kind: OrnamentKind }>()
   border-radius: 50%;
   background: radial-gradient(circle at 30% 27%, #fff2af, #d5a758 48%, #92682f);
   box-shadow: 0 .7px .6px #6a443880;
+}
+
+.jewel-heart .jewel-face { inset: 13% 12% 8%; }
+.jewel-heart .jewel-face::before, .jewel-heart .jewel-face::after {
+  left: 50%; top: 0; width: 47%; height: 84%;
+  border-radius: 60% 60% 14% 14%;
+  transform: rotate(-45deg);
+  transform-origin: 0 100%;
+  background:
+    radial-gradient(ellipse at 32% 19%, #fff3ef 6%, #fff3ef00 39%),
+    linear-gradient(136deg, #ef9bb0 15%, #cd5277 48%, #e884a3 52%, #8e334f 96%);
+  box-shadow: inset 0 -.7px #8f3656, 0 .65px 1px #4e233568;
+}
+.jewel-heart .jewel-face::after { left: 3%; transform: rotate(45deg); transform-origin: 100% 100%; }
+
+.jewel-stud .jewel-face::before {
+  inset: 16%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 31% 24%, #fff7cc 8%, #edc27a 32%, #a87538 65%, #66431f 89%, #ddba72);
+  box-shadow: inset -.75px -.8px #84602e, .2px .8px 1px #4b30246b;
+}
+
+.jewel-gold-foil .jewel-face::before, .jewel-gold-foil .jewel-face::after {
+  inset: 15% 34% 28% 13%;
+  transform: rotate(29deg);
+  border-radius: 20% 68% 18% 46% / 37% 21% 65% 22%;
+  background: linear-gradient(148deg, #73532d 5%, #f0c77a 31%, #fff1ba 41%, #ab7437 45%, #edb966 66%, #fff1ac 82%, #806034);
+  box-shadow: inset 0 .75px #ffedb6, 0 .8px .9px #57412d8b;
+}
+.jewel-gold-foil .jewel-face::after { inset: 53% 12% 13% 53%; transform: rotate(-22deg); }
+
+.jewel-star .jewel-face::before, .jewel-star .jewel-face::after {
+  inset: 5% 42%;
+  border-radius: 50%;
+  transform: rotate(12deg);
+  background: linear-gradient(135deg, #8b562a, #fbe0a5 33%, #fffaf0 52%, #a8793a 74%, #e4ae63);
+  box-shadow: .4px .6px .8px #593b2785;
+}
+.jewel-star .jewel-face::after { transform: rotate(102deg) scaleY(.78); }
+
+.jewel-butterfly { --shadow-top: 56%; --shadow-width: 92%; }
+.jewel-butterfly .jewel-face::before, .jewel-butterfly .jewel-face::after {
+  top: 20%; left: 8%; width: 43%; height: 57%;
+  border-radius: 64% 56% 19% 59%;
+  transform: rotate(-19deg);
+  background:
+    radial-gradient(ellipse at 32% 19%, #fffdf0, #fffdf000 48%),
+    linear-gradient(151deg, #e5c6eb 4%, #a27ba9 43%, #e8d8e7 49%, #b7d1d5 65%, #785c91 92%);
+  box-shadow: inset 0 .65px #fff5eb, inset -.5px -.8px #81648b, .4px .8px .8px #52425c7a;
+}
+.jewel-butterfly .jewel-face::after { right: 8%; left: auto; border-radius: 56% 64% 59% 19%; transform: rotate(19deg); }
+.jewel-butterfly::after {
+  content: ''; position: absolute; inset: 29% 46% 25%; border-radius: 45%;
+  background: linear-gradient(110deg, #fff0ba, #c38c4f 63%, #86552d);
 }
 </style>

@@ -46,8 +46,8 @@
       </view>
       <view class="stage-caption">
         <text class="stage-caption-label">{{ handLabel }} · {{ fingerLabel }}</text>
-        <text class="stage-caption-title">{{ nail.color.name }}</text>
-        <text class="stage-caption-meta">{{ nail.color.code }} · {{ finishLabel }}</text>
+        <text class="stage-caption-title">{{ fixedStyle?.name ?? nail.color.name }}</text>
+        <text class="stage-caption-meta">{{ fixedStyle ? '固定款式' : `${nail.color.code} · ${finishLabel}` }}</text>
       </view>
       <view class="stage-index">
         <text class="stage-index-top">N°</text>
@@ -62,7 +62,7 @@
 
     <view class="detail-panel">
       <view class="panel-handle"></view>
-      <view class="panel-tabs">
+      <view v-if="!fixedStyle" class="panel-tabs">
         <view
           v-for="tab in panelTabs"
           :key="tab.id"
@@ -75,7 +75,7 @@
         </view>
       </view>
 
-      <view v-if="panelTab === 'decor'" class="charm-toolbar">
+      <view v-if="!fixedStyle && panelTab === 'decor'" class="charm-toolbar">
         <button class="charm-add" :aria-expanded="charmTrayOpen" @tap="charmTrayOpen = !charmTrayOpen">
           {{ charmTrayOpen ? '收起素材' : '＋ 添加饰品' }}
         </button>
@@ -84,7 +84,15 @@
       </view>
 
       <scroll-view scroll-y class="panel-scroll" :show-scrollbar="false">
-        <template v-if="panelTab === 'shape'">
+        <view v-if="fixedStyle" class="fixed-detail">
+          <text class="fixed-detail-hint">移除款式后，可继续编辑原来的甲面。</text>
+          <button class="material-chip fixed-detail-remove" @tap="removeFixedStyle">移除固定款式</button>
+          <view class="copy-entry" @tap="copyOpen = true">
+            <text>复制此指</text>
+            <text class="copy-entry-arrow">↗</text>
+          </view>
+        </view>
+        <template v-else-if="panelTab === 'shape'">
           <view class="panel-section-head">
             <text>甲型</text>
             <text class="panel-section-note">应用到整套十指</text>
@@ -107,40 +115,54 @@
         </template>
 
         <template v-else-if="panelTab === 'color'">
-          <view class="panel-section-head">
-            <text>底胶</text>
-            <text class="panel-section-note">{{ colors.length }} 色 · 单甲</text>
+          <view class="detail-color-tabs">
+            <button class="material-chip" :class="{ active: colorPanel === 'polish' }" @tap="colorPanel = 'polish'">底胶与质感</button>
+            <button class="material-chip" :class="{ active: colorPanel === 'material' }" @tap="colorPanel = 'material'">材质</button>
           </view>
-          <view class="color-grid">
-            <view
-              v-for="color in colors"
-              :key="color.id"
-              class="color-cell"
-              :class="{ active: nail.color.code === color.code }"
-              @tap="chooseColor(color.id)"
-            >
-              <view class="color-swatch" :style="swatchStyle(color.hex)">
-                <view class="color-swatch-shine"></view>
-                <view v-if="nail.color.code === color.code" class="color-check">✓</view>
+          <NailMaterialPicker v-if="colorPanel === 'material'" :selected="nail.material" :removable="Boolean(nail.material)"
+            @select="chooseMaterial" @remove="chooseMaterial()" />
+          <template v-else>
+            <view class="finish-head">
+              <text>质感</text>
+              <text class="panel-section-note">{{ finishLabel }}</text>
+            </view>
+            <view class="finish-row">
+              <view
+                v-for="finish in finishes"
+                :key="finish.id"
+                class="finish-chip"
+                :class="{ active: nail.finish === finish.id }"
+                @tap="chooseFinish(finish.id)"
+              >
+                {{ finish.label }}
               </view>
-              <text class="color-code">{{ color.code }}</text>
             </view>
-          </view>
-          <view class="finish-head">
-            <text>质感</text>
-            <text class="panel-section-note">{{ finishLabel }}</text>
-          </view>
-          <view class="finish-row">
-            <view
-              v-for="finish in finishes"
-              :key="finish.id"
-              class="finish-chip"
-              :class="{ active: nail.finish === finish.id }"
-              @tap="chooseFinish(finish.id)"
-            >
-              {{ finish.label }}
+            <view class="panel-section-head">
+              <text>底胶</text>
+              <text class="panel-section-note">{{ visibleColors.length }} 色 · 单甲</text>
             </view>
-          </view>
+            <scroll-view scroll-x class="detail-families" :show-scrollbar="false">
+              <view class="detail-family-row">
+                <button v-for="family in COLOR_FAMILY_ORDER" :key="family" class="material-chip"
+                  :class="{ active: colorFamily === family }" @tap="colorFamily = family">{{ COLOR_FAMILY_LABEL[family] }}</button>
+              </view>
+            </scroll-view>
+            <view class="color-grid">
+              <view
+                v-for="color in visibleColors"
+                :key="color.id"
+                class="color-cell"
+                :class="{ active: nail.color.code === color.code }"
+                @tap="chooseColor(color.id)"
+              >
+                <view class="color-swatch" :style="swatchStyle(color.hex)">
+                  <view class="color-swatch-shine"></view>
+                  <view v-if="nail.color.code === color.code" class="color-check">✓</view>
+                </view>
+                <text class="color-code">{{ color.code }}</text>
+              </view>
+            </view>
+          </template>
         </template>
 
         <template v-else-if="panelTab === 'line'">
@@ -171,13 +193,25 @@
         </template>
 
         <template v-else>
-          <view v-if="charmTrayOpen" class="charm-tray">
-            <button v-for="kind in charmKinds" :key="kind" class="charm-choice"
-              :disabled="(nail.ornaments?.length || 0) >= ORNAMENT_LIMIT" @tap="addOrnament(kind)">
-              <view class="charm-sample"><OrnamentGlyph :kind="kind" /></view>
-              <text>{{ ORNAMENTS[kind] }}</text>
-            </button>
-          </view>
+          <template v-if="charmTrayOpen">
+            <view class="charm-groups">
+              <button v-for="(group, index) in ORNAMENT_GROUPS" :key="group.id" class="material-chip"
+                :class="{ active: charmGroup === index }" @tap="charmGroup = index">{{ group.label }}</button>
+            </view>
+            <view class="charm-tray">
+              <button v-for="kind in ORNAMENT_GROUPS[charmGroup].kinds" :key="kind" class="charm-choice"
+                :disabled="(nail.ornaments?.length || 0) >= ORNAMENT_LIMIT" @tap="addOrnament(kind)">
+                <view class="charm-sample"><OrnamentGlyph :kind="kind" /></view>
+                <text>{{ ORNAMENTS[kind] }}</text>
+              </button>
+            </view>
+            <view class="charm-presets">
+              <text>一键组合</text>
+              <button v-for="preset in ORNAMENT_PRESETS" :key="preset.id" class="material-chip"
+                :disabled="(nail.ornaments?.length || 0) + preset.items.length > ORNAMENT_LIMIT"
+                @tap="appendOrnaments(preset.items)">{{ preset.label }}</button>
+            </view>
+          </template>
           <view v-if="nail.ornaments?.length" class="charm-settings">
             <view class="charm-list">
               <button v-for="(item, i) in nail.ornaments" :key="i" :class="{ picked: selectedOrnament === i }"
@@ -204,7 +238,7 @@
           </view>
           <view class="option-note">
             <text class="option-note-label">COPY THIS NAIL</text>
-            <text class="option-note-copy">把当前甲面的颜色、线条和装饰复制到另一根手指。</text>
+            <text class="option-note-copy">把当前甲面的颜色、材质、线条和装饰复制到另一根手指。</text>
           </view>
           <view class="copy-entry" @tap="copyOpen = true">
             <text>复制此指</text>
@@ -215,10 +249,10 @@
 
       <view class="panel-footer">
         <view class="panel-footer-meta">
-          <view class="footer-color-dot" :style="{ background: nail.color.hex }"></view>
+          <view class="footer-color-dot" :style="{ background: fixedStyle?.hex ?? nail.color.hex }"></view>
           <view class="footer-color-copy">
-            <text class="footer-color-name">{{ nail.color.name }}</text>
-            <text class="footer-color-sub">{{ nail.color.code }} · {{ shapeLabel }}</text>
+            <text class="footer-color-name">{{ fixedStyle?.name ?? nail.color.name }}</text>
+            <text class="footer-color-sub">{{ fixedStyle ? '固定款式' : `${nail.color.code} · ${shapeLabel}` }}</text>
           </view>
         </view>
         <view class="panel-done" @tap="close">
@@ -265,18 +299,22 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import NailView from './NailView.vue'
+import NailMaterialPicker from './NailMaterialPicker.vue'
 import OrnamentGlyph from './OrnamentGlyph.vue'
-import { ORNAMENT_LIMIT, ORNAMENTS, newOrnament } from '../data/ornaments'
+import { ORNAMENT_GROUPS, ORNAMENT_LIMIT, ORNAMENT_PRESETS, ORNAMENTS, newOrnament } from '../data/ornaments'
 import { useAppStore } from '../composables/useAppStore'
 import {
   DECOR_META,
+  COLOR_FAMILY_LABEL,
+  COLOR_FAMILY_ORDER,
   FINISH_META,
   FINISH_ORDER,
   SHAPE_META,
   SHAPE_ORDER,
 } from '../data/catalog'
 import { cloneLook } from '../data/looks'
-import type { Finish, Hand, Look, NailLine, NailShape, StudioScope, OrnamentKind } from '../types'
+import { findFixedNailStyle } from '../data/fixedNailStyles'
+import type { Finish, Hand, Look, NailLine, NailMaterial, NailOrnament, NailShape, StudioScope, OrnamentKind } from '../types'
 import { lighten } from '../utils/color'
 
 const props = defineProps<{
@@ -295,6 +333,7 @@ const app = useAppStore()
 const s = app.state
 
 const panelTab = ref<'shape' | 'color' | 'line' | 'decor'>('color')
+const colorPanel = ref<'polish' | 'material'>('polish')
 const copyOpen = ref(false)
 const zoom = ref(1)
 const undoStack = ref<Look[]>([])
@@ -325,9 +364,13 @@ const lines: Array<{ id: NailLine; label: string }> = [
   { id: 'cross', label: '十字' },
   { id: 'wave', label: '水波' },
 ]
-const colors = computed(() => s.catalogColors)
+const colorFamily = ref('all')
+const visibleColors = computed(() => colorFamily.value === 'all'
+  ? s.catalogColors
+  : s.catalogColors.filter(color => color.family === colorFamily.value))
 const nail = computed(() => s.currentLook.hands[props.hand][props.index])
-const charmKinds = Object.keys(ORNAMENTS) as OrnamentKind[]
+const fixedStyle = computed(() => findFixedNailStyle(nail.value.fixedStyle))
+const charmGroup = ref(0)
 const selectedOrnament = ref(-1)
 const charmTrayOpen = ref(false)
 const picked = computed(() => nail.value.ornaments?.[selectedOrnament.value])
@@ -346,19 +389,26 @@ watch([selectedOrnament, panelTab, () => props.visible], () => { sliderPreview.v
 watch(() => props.visible, visible => {
   if (!visible) return
   panelTab.value = props.openDecor ? 'decor' : 'color'
+  colorPanel.value = nail.value.material ? 'material' : 'polish'
+  colorFamily.value = 'all'
+  charmGroup.value = 0
   selectedOrnament.value = (nail.value.ornaments?.length ?? 0) - 1
   charmTrayOpen.value = !nail.value.ornaments?.length && !props.initialOrnament
-  if (props.initialOrnament) addOrnament(props.initialOrnament)
+  if (props.initialOrnament && !fixedStyle.value) addOrnament(props.initialOrnament)
 })
 
 function addOrnament(kind: OrnamentKind) {
+  appendOrnaments([newOrnament(kind, nail.value.ornaments ?? [])])
+}
+
+function appendOrnaments(added: NailOrnament[]) {
   const items = nail.value.ornaments ?? []
-  if (items.length >= ORNAMENT_LIMIT) {
+  if (items.length + added.length > ORNAMENT_LIMIT) {
     app.showToast('每片甲最多可放 5 件饰品')
     return
   }
   snapshot()
-  nail.value.ornaments = [...items, newOrnament(kind, items)]
+  nail.value.ornaments = [...items, ...added.map(item => ({ ...item }))]
   selectedOrnament.value = items.length
 }
 
@@ -441,6 +491,16 @@ function chooseColor(colorId: string) {
   app.applyPolish(colorId, 'single')
 }
 
+function chooseMaterial(id?: NailMaterial) {
+  snapshot()
+  app.applyMaterial(id, 'single')
+}
+
+function removeFixedStyle() {
+  snapshot()
+  app.applyFixedNailStyle(undefined)
+}
+
 function chooseFinish(finish: Finish) {
   snapshot()
   app.applyFinish(finish, 'single')
@@ -504,6 +564,10 @@ function copyToAll() {
 </script>
 
 <style scoped>
+.fixed-detail { padding: 12px 2px; }
+.fixed-detail-hint { display: block; margin-bottom: 10px; color: #755741; font-size: 12px; }
+.fixed-detail-remove { margin-bottom: 7px; }
+.detail-color-tabs { display: flex; gap: 6px; padding: 4px 0 8px; }
 .charm-toolbar { display:flex; flex:none; align-items:center; gap:8px; padding:8px 0 5px; }
 .charm-toolbar button, .legacy-delete { margin:0; padding:8px 12px; border-radius:9px; font-size:12px; line-height:1.5; }
 .charm-toolbar .charm-add { background:#513829; color:#fff5e9; }
@@ -511,7 +575,15 @@ function copyToAll() {
 .charm-count { margin-right:auto; color:#725745; font-size:11px; }
 .charm-toolbar button::after, .legacy-delete::after { border:0; }
 .charm-toolbar .charm-delete[disabled], .charm-choice[disabled] { opacity:.46; }
-.charm-tray { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:6px; margin-bottom:11px; }
+.charm-groups, .charm-presets, .detail-family-row { display:flex; align-items:center; gap:5px; margin:0 0 8px; }
+.detail-family-row { display:inline-flex; white-space:nowrap; }
+.detail-families { width:100%; white-space:nowrap; }
+.material-chip { flex:none; margin:0; padding:5px 9px; color:#674a36; background:#f0e3d5; font-size:11px; line-height:1.5; border-radius:20px; }
+.material-chip.active { color:#fff8e9; background:#68432e; }
+.material-chip[disabled] { opacity:.46; }
+.material-chip::after { border:0; }
+.charm-presets { flex-wrap:wrap; color:#674a36; font-size:11px; }
+.charm-tray { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin-bottom:8px; }
 .charm-choice, .charm-list button { margin:0; padding:5px 2px; border-radius:9px; background:#f4e9dc; color:#513a2a; font-size:11px; line-height:1.5; }
 .charm-choice::after, .charm-list button::after { border:0; }
 .charm-sample { width:27px; height:27px; margin:0 auto 3px; }

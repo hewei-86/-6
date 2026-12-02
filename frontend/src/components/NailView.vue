@@ -1,11 +1,14 @@
 <template>
   <view class="nail-shell" :class="[
     `shape-${shape}`, `variant-${variant}`, `finish-${design.finish}`,
-    { 'is-active': active, 'is-fill': fill },
-  ]">
-    <view class="nail-body">
+    texture && `material-${texture}`,
+    { 'is-active': active, 'is-fill': fill, 'has-fixed-style': fixedStyle },
+  ]" :style="materialTone">
+    <image v-if="fixedStyle" class="nail-fixed-image" :src="fixedStyle.source" mode="aspectFit" />
+    <view v-else class="nail-body">
       <view class="layer nail-base" :style="surfaceStyle"></view>
       <view class="layer nail-material"></view>
+      <image v-if="texture" class="layer nail-texture" :src="MATERIALS[texture].source" mode="scaleToFill" />
       <view class="layer nail-curve"></view>
       <view class="layer nail-grain"></view>
       <view v-if="lineStyle !== 'none'" class="layer nail-line" :class="`line-${lineStyle}`">
@@ -36,7 +39,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { NailDesign, NailShape } from '../types'
-import { nailSurface } from '../utils/color'
+import { MATERIALS, readNailMaterial } from '../data/nailMaterials'
+import { findFixedNailStyle } from '../data/fixedNailStyles'
+import { alpha, lighten, nailSurface } from '../utils/color'
 import PlacedOrnaments from './PlacedOrnaments.vue'
 
 const emit = defineEmits<{
@@ -59,6 +64,16 @@ const props = withDefaults(
   { variant: 'medium', active: false, fill: false },
 )
 const surfaceStyle = computed(() => nailSurface(props.design.color.hex, props.design.finish))
+const fixedStyle = computed(() => findFixedNailStyle(props.design.fixedStyle))
+const texture = computed(() => readNailMaterial(props.design.material))
+const materialTone = computed(() => {
+  if (props.design.finish !== 'cat') return undefined
+  const hex = props.design.color.hex
+  return {
+    '--cat-halo': alpha(lighten(hex, .42), .48),
+    '--cat-core': alpha(lighten(hex, .78), .95),
+  }
+})
 const lineStyle = computed(() => props.design.line ?? 'none')
 </script>
 
@@ -67,6 +82,8 @@ const lineStyle = computed(() => props.design.line ?? 'none')
   --light-angle: calc(var(--nail-gloss-angle, 128deg) - var(--nail-rotation, 0deg));
   --contact: 0.6px 1.4px 1.5px rgba(55, 31, 20, .27), 1.5px 3px 4px rgba(65, 39, 23, .16);
   --rim-light: .55;
+  --side-shadow: .29;
+  --curve-light: .24;
   --taper-distance: 68px;
   position: relative;
   flex: none;
@@ -76,27 +93,38 @@ const lineStyle = computed(() => props.design.line ?? 'none')
 .variant-mini { width: 22px; height: 35px; --taper-distance: 42px; }
 .variant-medium { width: 26px; height: 42px; --taper-distance: 50px; }
 .variant-fill, .nail-shell.is-fill { width: 100%; height: 100%; }
-.is-fill { --taper-distance: 165px; }
+.is-fill {
+  --taper-distance: 165px;
+  --contact: .7px 2px 2px rgba(52,28,20,.32), 2px 4px 5px rgba(63,33,23,.17);
+}
 .nail-shell.is-active {
   box-shadow: 0 0 0 1px #fff5e7, 0 0 0 2.2px #ad804c, var(--contact);
 }
 .shape-almond {
-  border-radius: 52% 52% 43% 43% / 63% 63% 26% 26%;
-  --shoulder: 71%;
+  border-radius: 55% 55% 42% 42% / 65% 65% 23% 23%;
+  --shoulder: 77%;
 }
 .shape-squoval {
-  border-radius: 29% 29% 39% 39% / 15% 15% 23% 23%;
+  border-radius: 28% 28% 37% 37% / 13% 13% 21% 21%;
   --shoulder: 82%;
 }
 .shape-square {
-  border-radius: 11% 11% 33% 33% / 5% 5% 20% 20%;
+  border-radius: 9% 9% 34% 34% / 4% 4% 20% 20%;
   --shoulder: 91%;
 }
 .shape-coffin {
-  border-radius: 12% 12% 36% 36% / 6% 6% 21% 21%;
-  transform: perspective(var(--taper-distance)) rotateX(16deg) scale(.94, .98);
+  border-radius: 10% 10% 34% 34% / 5% 5% 21% 21%;
+  transform: perspective(var(--taper-distance)) rotateX(21deg) scale(.94, .98);
   --shoulder: 85%;
 }
+.nail-shell.has-fixed-style {
+  transform: none;
+  border-radius: 47% 47% 40% 40% / 36% 36% 24% 24%;
+  box-shadow: none;
+}
+.has-fixed-style.is-active { box-shadow: 0 0 0 1px #fff5e7, 0 0 0 2px #ad804c; }
+/* The catalogue art is photographed cuticle-up. Placed nails face tip-up. */
+.nail-fixed-image { display: block; width: 100%; height: 100%; transform: rotate(180deg); pointer-events: none; }
 .nail-body {
   position: relative;
   width: 100%;
@@ -106,13 +134,17 @@ const lineStyle = computed(() => props.design.line ?? 'none')
 }
 .layer { position: absolute; inset: 0; pointer-events: none; }
 .nail-base, .nail-rim { border-radius: inherit; }
+.nail-texture { width: 100%; height: 100%; }
+.material-shell-flakes, .material-ice-silver { --curve-light: .19; --side-shadow: .22; }
+.material-champagne-flakes { --curve-light: .14; }
+.material-pearl-satin { --curve-light: .29; --side-shadow: .20; }
 
 .nail-curve {
   background:
-    linear-gradient(90deg, rgba(58,30,24,.13), transparent 15%, transparent 71%, rgba(58,30,24,.12) 94%, rgba(58,30,24,.19)),
-    radial-gradient(ellipse var(--shoulder) 85% at 43% 40%, transparent 49%, rgba(49,24,20,.08) 77%, rgba(49,24,20,.27) 100%),
-    radial-gradient(ellipse 59% 83% at 36% 28%, rgba(255,248,232,.22), transparent 76%),
-    linear-gradient(var(--light-angle), rgba(255,250,235,.13), transparent 39%, transparent 64%, rgba(49,24,20,.19));
+    linear-gradient(90deg, rgba(58,30,24,.17), transparent 17%, transparent 58%, rgba(58,30,24,.09) 78%, rgba(58,30,24,var(--side-shadow))),
+    radial-gradient(ellipse var(--shoulder) 82% at 41% 40%, transparent 46%, rgba(49,24,20,.07) 77%, rgba(49,24,20,.24)),
+    radial-gradient(ellipse 48% 88% at 34% 39%, rgba(255,248,232,var(--curve-light)) 7%, transparent 89%),
+    linear-gradient(var(--light-angle), rgba(255,250,235,.16), transparent 41%, transparent 64%, rgba(49,24,20,.15));
 }
 .nail-grain {
   opacity: .032;
@@ -122,12 +154,12 @@ const lineStyle = computed(() => props.design.line ?? 'none')
   background-position: 0 0, 1px 2px;
 }
 .nail-root {
-  top: 88%;
-  background: linear-gradient(to top, rgba(78,40,27,.21), rgba(94,50,31,.06) 45%, transparent);
+  top: 86%;
+  background: linear-gradient(to top, rgba(78,40,27,.23), rgba(94,50,31,.07) 49%, transparent);
 }
 .nail-rim {
-  box-shadow: inset .7px .6px 0 rgba(255,250,238,var(--rim-light)),
-    inset -.75px -1px 0 rgba(76,41,23,.33);
+  box-shadow: inset .55px .75px 0 rgba(255,250,238,var(--rim-light)),
+    inset -.95px -1.05px 0 rgba(76,41,23,.37);
 }
 /* Counter-rotate the lamp around the plate centre on both fan layouts. */
 .nail-gloss {
@@ -139,41 +171,46 @@ const lineStyle = computed(() => props.design.line ?? 'none')
   transform: rotate(calc(var(--nail-gloss-angle, 128deg) - 115deg));
 }
 .nail-gloss::before {
-  left: 17%; top: 12%; width: 24%; height: 48%;
-  background: radial-gradient(ellipse closest-side, rgba(255,255,255,.73), rgba(255,255,255,.50) 45%, rgba(255,255,255,.13) 74%, transparent);
+  left: 16%; top: 10%; width: 23%; height: 59%;
+  border-radius: 75% 36% 67% 58%;
+  background: radial-gradient(ellipse closest-side, rgba(255,255,255,.7), rgba(255,255,255,.35) 53%, rgba(255,255,255,.10) 79%, transparent);
 }
 .nail-gloss::after {
-  left: 27%; top: 20%; width: 6%; height: 3.8%;
-  border-radius: 50%;
-  background: radial-gradient(ellipse closest-side, white 22%, rgba(255,255,255,.87) 51%, transparent);
+  left: 23%; top: 18%; width: 6%; height: 17%;
+  border-radius: 56% 40% 64% 44%;
+  background: radial-gradient(ellipse closest-side, #fffefa 30%, rgba(255,255,255,.78) 54%, transparent);
 }
-.finish-matte { --rim-light: .24; }
+.finish-matte { --rim-light: .20; --side-shadow: .18; --curve-light: .12; }
 .finish-gloss .nail-material {
-  background: radial-gradient(ellipse 82% 62% at 49% 77%, rgba(255,196,169,.12), transparent 74%),
-    radial-gradient(ellipse 77% 105% at 55% 52%, transparent 64%, rgba(255,241,221,.33) 85%, transparent);
+  background: radial-gradient(ellipse 66% 23% at 50% 0%, rgba(255,227,205,.37), transparent 79%),
+    radial-gradient(ellipse 70% 52% at 77% 80%, rgba(255,214,188,.14), transparent 75%),
+    radial-gradient(ellipse 77% 106% at 56% 52%, transparent 64%, rgba(255,243,226,.27) 85%, transparent);
 }
 .finish-gloss .nail-gloss::before {
-  border-radius: 70% 25% 63% 35%;
-  background: radial-gradient(ellipse closest-side, rgba(255,255,255,.84), rgba(255,251,243,.53) 45%, transparent);
+  width: 26%; height: 65%;
+  background: radial-gradient(ellipse 43% 49% at 39% 43%, rgba(255,255,255,.76), rgba(255,251,243,.30) 61%, transparent),
+    radial-gradient(ellipse 51% 53% at 49% 55%, rgba(255,250,242,.30), transparent 98%);
 }
-.finish-matte .nail-grain { opacity: .085; }
+.finish-matte .nail-grain { opacity: .11; }
 .finish-matte .nail-material {
-  background: radial-gradient(ellipse 88% 65% at 40% 4%, rgba(255,249,235,.23), transparent 85%);
+  background: radial-gradient(ellipse 88% 64% at 40% 8%, rgba(255,249,235,.20), transparent 91%);
 }
 .finish-cat .nail-material {
-  background: linear-gradient(var(--light-angle), rgba(47,23,36,.23) 6%, transparent 32%,
-    rgba(255,222,166,.08) 43%, rgba(255,224,170,.42) 48%, rgba(255,241,203,.94) 50%,
-    rgba(255,227,178,.63) 51.3%, rgba(255,218,161,.15) 55%, transparent 63%, rgba(40,22,31,.23) 94%);
+  background:
+    linear-gradient(var(--light-angle), rgba(47,23,36,.27), transparent 32%, transparent 69%, rgba(40,22,31,.27)),
+    linear-gradient(var(--light-angle), transparent 40%, var(--cat-halo, #f5c69776) 47%,
+      var(--cat-core, #fff2d5ed) 49.7%, var(--cat-core, #fff2d5ed) 50.5%, var(--cat-halo, #f5c69776) 54%, transparent 61%);
 }
-.finish-cat .nail-gloss { opacity: .72; }
+.finish-cat .nail-gloss { opacity: .58; }
 .finish-cat .nail-material::after {
   content: ''; position: absolute; inset: 0;
   background: radial-gradient(ellipse at center, transparent 36%, rgba(36,18,31,.2) 76%, rgba(30,15,29,.43));
 }
 .finish-chrome .nail-material {
-  background: linear-gradient(var(--light-angle), rgba(36,31,39,.48), rgba(255,255,255,.84) 22%,
-    rgba(255,255,255,.79) 28%, rgba(38,33,44,.61) 33%, rgba(35,30,39,.46) 45%,
-    rgba(255,252,241,.79) 54%, rgba(255,252,241,.89) 58%, transparent 64%, rgba(35,30,39,.34) 86%);
+  background: radial-gradient(ellipse 74% 20% at 49% 3%, rgba(255,237,213,.41), transparent 94%),
+    linear-gradient(var(--light-angle), rgba(44,31,35,.42), rgba(255,246,238,.74) 20%,
+    rgba(255,247,239,.78) 26%, rgba(53,33,40,.55) 32%, rgba(52,34,41,.42) 44%,
+    rgba(255,249,235,.70) 51%, rgba(255,253,247,.89) 57%, rgba(255,230,200,.14) 63%, rgba(48,31,38,.42) 89%);
 }
 .finish-chrome .nail-gloss { opacity: .48; }
 .finish-glitter .nail-material {
@@ -193,6 +230,8 @@ const lineStyle = computed(() => props.design.line ?? 'none')
       rgba(226,238,249,.12) 66%, rgba(255,245,222,.24));
 }
 .finish-pearl .nail-gloss { opacity: .48; }
+.material-champagne-flakes .nail-gloss::after { left: 24%; width: 7%; height: 24%; }
+.material-pearl-satin .nail-gloss::after { opacity: .52; }
 .finish-french .nail-material, .line-french .line-stroke {
   background: radial-gradient(ellipse 94% 85% at 50% 101%, transparent 96.6%,
     rgba(107,78,58,.18) 97.7%, #e5d8c9 98.8%, #fffaf2 100%);

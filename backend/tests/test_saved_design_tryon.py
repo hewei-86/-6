@@ -1,6 +1,7 @@
 import base64
 import json
 from io import BytesIO
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
@@ -70,6 +71,37 @@ class SavedDesignTryonTests(TestCase):
     def test_old_or_malformed_snapshot_has_a_clear_error(self):
         with self.assertRaisesRegex(ValueError, "五片"):
             render_design_reference({"nails": {"right": [nail("#123456")]}}, "right", "almond")
+
+    def test_material_texture_and_name_are_included_in_tryon_reference(self):
+        source = {"color": {"hex": "#DAB4AC"}, "finish": "gloss"}
+        nails = {"nails": {"left": [source, source, source, source, source]}}
+        plain, _ = render_design_reference(nails, "left", "almond")
+        nails["nails"]["left"][0] = {**source, "material": "shell-flakes"}
+        textured, instructions = render_design_reference(nails, "left", "almond")
+        self.assertNotEqual(textured, plain)
+        self.assertIn("裸粉碎贝母", instructions)
+        nails["nails"]["left"][0] = {**source, "material": "unknown"}
+        self.assertEqual(render_design_reference(nails, "left", "almond")[0], plain)
+
+    def test_fixed_nail_uses_its_photo_and_name_in_the_saved_design_reference(self):
+        base = nail("#A84E48")
+        snapshot = {"nails": {"left": [base, base, base, base, base]}}
+        plain, _ = render_design_reference(snapshot, "left", "almond")
+        snapshot["nails"]["left"][0] = {**base, "fixedStyle": "ice-crystal"}
+        styled, description = render_design_reference(snapshot, "left", "almond")
+        self.assertIn("1号拇指 固定款式冰晶银蓝镶钻", description)
+        asset = Path(__file__).resolve().parents[1] / "app" / "assets" / "fixed-nail-styles" / "ice-crystal.png"
+        with Image.open(asset) as source:
+            photo = source.convert("RGBA").transpose(Image.Transpose.ROTATE_180)
+        expected = Image.new("RGB", photo.size, "#F8F3EA")
+        expected.paste(photo, (0, 0), photo)
+        with Image.open(BytesIO(plain)) as before, Image.open(BytesIO(styled)) as after:
+            self.assertNotEqual(before.getpixel((104, 165)), after.getpixel((104, 165)))
+            self.assertEqual(before.getpixel((280, 165)), after.getpixel((280, 165)))
+            left = 104 - photo.width // 2
+            self.assertEqual(after.crop((left, 44, left + photo.width, 44 + photo.height)).tobytes(), expected.tobytes())
+        snapshot["nails"]["left"][0] = {**base, "fixedStyle": "../unknown"}
+        self.assertEqual(plain, render_design_reference(snapshot, "left", "almond")[0])
 
     def test_one_uploaded_photo_becomes_two_ordered_images_in_the_provider_request(self):
         with BytesIO() as buffer:

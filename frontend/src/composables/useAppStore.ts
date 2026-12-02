@@ -13,6 +13,7 @@ import type {
   Look,
   NailDesign,
   NailLine,
+  NailMaterial,
   NailShape,
   PostComment,
   PublishDraft,
@@ -25,7 +26,10 @@ import type {
 } from '../types'
 import { AI_OPENERS, COMMUNITY_POSTS, DEFAULT_LOOK, XHS_POSTS, cloneLook } from '../data/looks'
 import { COLORS } from '../data/catalog'
+import type { FixedNailStyleId } from '../data/fixedNailStyles'
+import { applyNailMaterial } from '../data/nailMaterials'
 import { buildLocalAssistantReply } from '../utils/assistant'
+import { readStudioHandScale } from '../utils/studioLayout'
 import {
   changeMyPassword,
   createConversation,
@@ -62,6 +66,7 @@ import {
   mapRemoteComments,
   mapRemoteLook,
   mapRemotePost,
+  remoteLookNails,
   markConversationRead,
   sendChatMessage,
   sendRemoteAssistantMessage,
@@ -94,6 +99,7 @@ interface PersistedState {
   favoritePostIds?: string[]
   userComments?: Record<string, PostComment[]>
   skinTone?: SkinToneId
+  studioHandScale?: Record<Hand, number>
   threads?: AssistantThread[]
   workbenchHistory?: TryOnHistoryItem[]
   remoteLookIds?: Record<string, number>
@@ -115,6 +121,7 @@ interface AppState {
   skinTone: SkinToneId
   tryonScope: TryonScope
   studioScope: StudioScope
+  studioHandScale: Record<Hand, number>
   threads: AssistantThread[]
   activeThreadId: string | null
   aiTyping: boolean
@@ -174,6 +181,7 @@ function initialState(): AppState {
     skinTone: 'porcelain',
     tryonScope: 'all',
     studioScope: 'ten',
+    studioHandScale: readStudioHandScale(null),
     threads: [],
     activeThreadId: null,
     aiTyping: false,
@@ -223,7 +231,9 @@ function initialState(): AppState {
 function readPersisted(key: string): PersistedState {
   try {
     const value = uni.getStorageSync(key)
-    return value ? (JSON.parse(value) as PersistedState) : {}
+    if (!value) return {}
+    const saved = JSON.parse(value) as PersistedState
+    return { ...saved, studioHandScale: readStudioHandScale(saved.studioHandScale) }
   } catch (error) {
     console.warn('Failed to restore local state', error)
     return {}
@@ -554,14 +564,30 @@ export function useAppStore() {
       COLORS.find((color) => color.id === polishId)
     if (!polish) return
     updateNail((nail) => {
+      delete nail.fixedStyle
       nail.color = { ...polish }
-      nail.finish = polish.finish
+      if (!nail.material) nail.finish = polish.finish
     }, scope)
   }
 
   function applyFinish(finish: Finish, scope: 'single' | 'five' | 'ten' = 'single') {
     updateNail((nail) => {
       nail.finish = finish
+    }, scope)
+  }
+
+  function applyMaterial(id: NailMaterial | undefined, scope: StudioScope = 'single') {
+    updateNail(nail => {
+      if (id) delete nail.fixedStyle
+      else if (nail.fixedStyle) return
+      applyNailMaterial(nail, id)
+    }, scope)
+  }
+
+  function applyFixedNailStyle(id: FixedNailStyleId | undefined, scope: StudioScope = 'single') {
+    updateNail(nail => {
+      if (id) nail.fixedStyle = id
+      else delete nail.fixedStyle
     }, scope)
   }
 
@@ -619,7 +645,7 @@ export function useAppStore() {
             name: look.name,
             subtitle: look.subtitle,
             shape: look.shape,
-            nails: { ...look.hands, theme: look.theme },
+            nails: remoteLookNails(look),
           }
           if (remoteId) {
             await updateRemoteLook(remoteId, payload)
@@ -968,7 +994,7 @@ export function useAppStore() {
           name: look.name,
           subtitle: look.subtitle,
           shape: look.shape,
-          nails: look.hands,
+          nails: remoteLookNails(look),
           title,
           caption,
           tags,
@@ -1622,6 +1648,8 @@ export function useAppStore() {
     selectNail,
     applyPolish,
     applyFinish,
+    applyMaterial,
+    applyFixedNailStyle,
     applyLine,
     setShape,
     setTryonScope,
@@ -1703,6 +1731,7 @@ function persistState() {
       favoritePostIds: state.favoritePostIds,
       userComments: state.userComments,
       skinTone: state.skinTone,
+      studioHandScale: state.studioHandScale,
       threads: state.threads,
       workbenchHistory: state.workbenchHistory,
       remoteLookIds: state.remoteLookIds,
@@ -1726,6 +1755,7 @@ watch(
     state.favoritePostIds,
     state.userComments,
     state.skinTone,
+    state.studioHandScale,
     state.threads,
     state.workbenchHistory,
     state.remoteLookIds,

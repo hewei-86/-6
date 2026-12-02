@@ -1,10 +1,14 @@
+import type { FixedNailStyleId } from './data/fixedNailStyles'
+
 export type TabKey = 'nearby' | 'community' | 'ai' | 'studio' | 'profile'
 export type Hand = 'left' | 'right'
 export type NailShape = 'almond' | 'squoval' | 'square' | 'coffin'
 export type Finish = 'gloss' | 'cat' | 'matte' | 'french' | 'chrome' | 'pearl' | 'glitter'
+export type NailMaterial = 'shell-flakes' | 'champagne-flakes' | 'ice-silver' | 'pearl-satin'
 export type DecorId = 'none' | 'pearl' | 'gold' | 'star' | 'line'
 export type NailLine = 'none' | 'french' | 'sweep' | 'cross' | 'wave'
 export type OrnamentKind = 'drop' | 'gem' | 'silver' | 'chain' | 'moon' | 'bow' | 'shell' | 'flower' | 'bead'
+  | 'crystal' | 'heart' | 'stud' | 'gold-foil' | 'star' | 'butterfly' | 'silver-ribbon'
 
 export interface NailOrnament {
   kind: OrnamentKind
@@ -29,6 +33,8 @@ export interface Polish {
 export interface NailDesign {
   color: Polish
   finish: Finish
+  material?: NailMaterial
+  fixedStyle?: FixedNailStyleId
   decor: DecorId
   line?: NailLine
   ornaments?: NailOrnament[]
@@ -36,12 +42,22 @@ export interface NailDesign {
 
 export type Hands = Record<Hand, NailDesign[]>
 
+export interface StudioNailPlacement {
+  x: number
+  y: number
+  size: number
+  angle: number
+}
+
+export type StudioLayout = Record<Hand, Partial<Record<number, StudioNailPlacement>>>
+
 export interface Look {
   id: string
   name: string
   subtitle: string
   shape: NailShape
   hands: Hands
+  studioLayout?: StudioLayout
   theme: string
   source?: 'curated' | 'user' | 'ai-tryon'
   coverUrl?: string

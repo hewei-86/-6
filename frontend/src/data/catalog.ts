@@ -45,6 +45,60 @@ export const COLOR_FAMILY_LABEL: Record<string, string> = {
   special: '特别',
 }
 
+export const VIDEO_SAMPLE_COLORS: Polish[] = [
+  { id: 'nude-15', code: 'AY-N15', name: '透裸樱雾', family: 'nude', hex: '#DFA7AD', finish: 'gloss' },
+  { id: 'nude-16', code: 'AY-N16', name: '蜜桃透粉', family: 'nude', hex: '#F2B8AE', finish: 'gloss' },
+  { id: 'nude-17', code: 'AY-N17', name: '奶杏果冻', family: 'nude', hex: '#E8B6A0', finish: 'gloss' },
+  { id: 'rose-14', code: 'AY-R24', name: '烟粉丝绒', family: 'rose', hex: '#A87885', finish: 'matte' },
+  { id: 'rose-15', code: 'AY-R25', name: '玫瑰细闪', family: 'rose', hex: '#D38B99', finish: 'glitter' },
+  { id: 'cool-15', code: 'AY-L65', name: '暮莓紫', family: 'cool', hex: '#702D55', finish: 'cat' },
+  { id: 'cool-16', code: 'AY-L66', name: '莓酒紫', family: 'cool', hex: '#51263D', finish: 'cat' },
+  { id: 'cool-17', code: 'AY-L67', name: '雾兰紫', family: 'cool', hex: '#9D6CA8', finish: 'pearl' },
+  { id: 'cool-18', code: 'AY-L68', name: '玫紫磁光', family: 'cool', hex: '#B14A96', finish: 'cat' },
+  { id: 'cool-19', code: 'AY-L69', name: '黑樱梅', family: 'cool', hex: '#431C3F', finish: 'gloss' },
+  { id: 'special-06', code: 'AY-S86', name: '香槟粉金', family: 'special', hex: '#C89B89', finish: 'chrome' },
+  { id: 'special-07', code: 'AY-S87', name: '烟银镜面', family: 'special', hex: '#A79BA3', finish: 'chrome' },
+  { id: 'special-08', code: 'AY-S88', name: '柔玫金', family: 'special', hex: '#BA8785', finish: 'chrome' },
+  { id: 'special-09', code: 'AY-S89', name: '琥珀铜金', family: 'special', hex: '#9F6138', finish: 'chrome' },
+  { id: 'special-10', code: 'AY-S90', name: '米金贝光', family: 'special', hex: '#DFCCAF', finish: 'pearl' },
+]
+
+export const ATELIER_COLORS: Polish[] = [
+  ...VIDEO_SAMPLE_COLORS,
+  { id: 'nude-09', code: 'AY-N09', name: '奶霜白', family: 'nude', hex: '#FFF7EE', finish: 'gloss' },
+  { id: 'nude-10', code: 'AY-N10', name: '暖瓷米', family: 'nude', hex: '#F0DBAF', finish: 'gloss' },
+  { id: 'nude-11', code: 'AY-N11', name: '白茶杏', family: 'nude', hex: '#F2CDAF', finish: 'gloss' },
+  { id: 'nude-12', code: 'AY-N12', name: '烟杏裸', family: 'nude', hex: '#CA967C', finish: 'gloss' },
+  { id: 'nude-13', code: 'AY-N13', name: '蜜蜡裸棕', family: 'nude', hex: '#B48067', finish: 'gloss' },
+  { id: 'nude-14', code: 'AY-N14', name: '陶釉裸粉', family: 'nude', hex: '#A9766B', finish: 'gloss' },
+  { id: 'rose-08', code: 'AY-R18', name: '浅雾藕', family: 'rose', hex: '#E3C2D4', finish: 'gloss' },
+  { id: 'rose-09', code: 'AY-R19', name: '淡藕粉', family: 'rose', hex: '#CA9FB7', finish: 'gloss' },
+  { id: 'rose-10', code: 'AY-R20', name: '玫瑰奶茶', family: 'rose', hex: '#A86B72', finish: 'gloss' },
+  { id: 'rose-11', code: 'AY-R21', name: '莓茶豆沙', family: 'rose', hex: '#92505E', finish: 'gloss' },
+  { id: 'rose-12', code: 'AY-R22', name: '冷调树莓', family: 'rose', hex: '#BC6387', finish: 'gloss' },
+  { id: 'rose-13', code: 'AY-R23', name: '杜鹃粉', family: 'rose', hex: '#D96991', finish: 'gloss' },
+  { id: 'red-07', code: 'AY-D27', name: '正红漆', family: 'red', hex: '#C82E39', finish: 'gloss' },
+  { id: 'red-08', code: 'AY-D28', name: '烤番茄', family: 'red', hex: '#D65445', finish: 'gloss' },
+  { id: 'red-09', code: 'AY-D29', name: '砖釉红', family: 'red', hex: '#A14E3A', finish: 'gloss' },
+  { id: 'red-10', code: 'AY-D30', name: '桑椹酒红', family: 'red', hex: '#793E56', finish: 'gloss' },
+  { id: 'red-11', code: 'AY-D31', name: '深红黑莓', family: 'red', hex: '#511C39', finish: 'gloss' },
+  { id: 'red-12', code: 'AY-D32', name: '枣泥红', family: 'red', hex: '#884938', finish: 'gloss' },
+  { id: 'caramel-06', code: 'AY-C36', name: '浅蜂蜜', family: 'caramel', hex: '#E2B775', finish: 'gloss' },
+  { id: 'caramel-07', code: 'AY-C37', name: '奶栗棕', family: 'caramel', hex: '#BA926F', finish: 'gloss' },
+  { id: 'caramel-08', code: 'AY-C38', name: '烟烤糖', family: 'caramel', hex: '#87543D', finish: 'gloss' },
+  { id: 'caramel-09', code: 'AY-C39', name: '深焦糖', family: 'caramel', hex: '#704530', finish: 'gloss' },
+  { id: 'caramel-10', code: 'AY-C40', name: '南瓜糖', family: 'caramel', hex: '#CB8250', finish: 'gloss' },
+  { id: 'earth-06', code: 'AY-E46', name: '灰咖褐', family: 'earth', hex: '#746465', finish: 'gloss' },
+  { id: 'earth-07', code: 'AY-E47', name: '浅驼灰', family: 'earth', hex: '#A79A89', finish: 'gloss' },
+  { id: 'earth-08', code: 'AY-E48', name: '杏仁深灰', family: 'earth', hex: '#60564D', finish: 'gloss' },
+  { id: 'cool-09', code: 'AY-L59', name: '雾蓝白', family: 'cool', hex: '#E1ECED', finish: 'gloss' },
+  { id: 'cool-10', code: 'AY-L60', name: '冰湖蓝', family: 'cool', hex: '#9DC2D5', finish: 'gloss' },
+  { id: 'cool-11', code: 'AY-L61', name: '蓝石板', family: 'cool', hex: '#667C99', finish: 'gloss' },
+  { id: 'cool-12', code: 'AY-L62', name: '冷调钢蓝', family: 'cool', hex: '#4C667D', finish: 'gloss' },
+  { id: 'cool-13', code: 'AY-L63', name: '雾莓紫', family: 'cool', hex: '#8E789F', finish: 'gloss' },
+  { id: 'cool-14', code: 'AY-L64', name: '深钴蓝', family: 'cool', hex: '#40597F', finish: 'gloss' },
+]
+
 export const NEW_COLORS: Polish[] = [
   { id: 'nude-05', code: 'AY-N05', name: '透裸樱粉', family: 'nude', hex: '#E6BDB1', finish: 'gloss' },
   { id: 'nude-06', code: 'AY-N06', name: '瓷白贝母', family: 'nude', hex: '#F4E9DA', finish: 'pearl' },
@@ -66,6 +120,7 @@ export const NEW_COLORS: Polish[] = [
   { id: 'earth-05', code: 'AY-E45', name: '灰褐绒', family: 'earth', hex: '#9C8C87', finish: 'matte' },
   { id: 'dark-04', code: 'AY-K74', name: '暮紫梅', family: 'dark', hex: '#57415E', finish: 'gloss' },
   { id: 'special-05', code: 'AY-S85', name: '冰莓细闪', family: 'special', hex: '#BE95AB', finish: 'glitter' },
+  ...ATELIER_COLORS,
 ]
 
 export const COLORS: Polish[] = [

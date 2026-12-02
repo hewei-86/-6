@@ -1,11 +1,14 @@
 import re
+from functools import lru_cache
 from io import BytesIO
 from math import cos, pi, sin
+from pathlib import Path
 from random import Random
 from typing import Any
 
 from PIL import Image, ImageColor, ImageDraw, ImageFont
 
+from .nail_materials import MATERIAL_NAMES, nail_texture
 
 FINGERS = (
     ("拇指", "THUMB"), ("食指", "INDEX"), ("中指", "MIDDLE"),
@@ -18,8 +21,22 @@ DECORS = {"pearl": "珍珠", "gold": "金箔", "star": "星芒", "line": "细线
 CHARMS = {
     "drop": "水滴钻", "gem": "方钻", "silver": "碎银箔", "chain": "细金链", "moon": "月牙",
     "bow": "蝴蝶结", "shell": "贝壳片", "flower": "小花", "bead": "单颗珍珠",
+    "crystal": "圆切钻", "heart": "粉心钻", "stud": "金铆钉", "gold-foil": "香槟金箔", "star": "四芒星", "butterfly": "珠光蝴蝶",
+    "silver-ribbon": "银色细线",
 }
 PLATE_SIZE = (116, 212)
+FIXED_STYLES = {
+    "ice-crystal": "冰晶银蓝镶钻",
+    "rose-shell": "裸粉碎贝母",
+    "champagne-sparkle": "香槟彩虹闪粉",
+    "gold-starburst": "香槟金色星芒",
+}
+
+
+@lru_cache(maxsize=len(FIXED_STYLES))
+def _fixed_style_image(style: str) -> Image.Image:
+    with Image.open(Path(__file__).parent / "assets" / "fixed-nail-styles" / f"{style}.png") as image:
+        return image.convert("RGBA").transpose(Image.Transpose.ROTATE_180)
 
 
 def _option(value: Any, options: dict, default: str = "") -> str:
@@ -80,6 +97,9 @@ def _draw_charm(draw: ImageDraw.ImageDraw, kind: str, x: float, y: float, radius
         for cx, cy in orient([(-.9, 0), (-.45, 0), (0, 0), (.45, 0), (.9, 0)]):
             r = radius * .29
             draw.ellipse((cx-r, cy-r, cx+r, cy+r), outline="#D9A84E", width=3)
+    elif kind == "silver-ribbon":
+        draw.line(orient([(-.9, .06), (0, -.06), (.9, .06)]), fill="#627785", width=5, joint="curve")
+        draw.line(orient([(-.9, 0), (0, -.12), (.9, 0)]), fill="#ECF9FF", width=2, joint="curve")
     elif kind == "moon":
         draw.arc((x-radius, y-radius, x+radius, y+radius), 30, 295, fill="#F2CF81", width=5)
     elif kind == "flower":
@@ -89,24 +109,43 @@ def _draw_charm(draw: ImageDraw.ImageDraw, kind: str, x: float, y: float, radius
             r = .44 * radius
             draw.ellipse((cx-r, cy-r, cx+r, cy+r), fill="#FFF5EB", outline="#BB8D76")
         draw.ellipse((x-3, y-3, x+3, y+3), fill="#E1AB56")
-    elif kind == "bead":
-        draw.ellipse((x-radius, y-radius, x+radius, y+radius), fill="#F3EEE1", outline="#A48B6D", width=2)
+    elif kind in {"bead", "stud", "crystal"}:
+        face, edge = {
+            "bead": ("#F3EEE1", "#A48B6D"), "stud": ("#D6AB64", "#926032"), "crystal": ("#D1E4EB", "#7793A0"),
+        }[kind]
+        draw.ellipse((x-radius, y-radius, x+radius, y+radius), fill=face, outline=edge, width=2)
+        if kind == "crystal":
+            draw.polygon(orient([(-.65, 0), (0, -.65), (.65, 0), (0, .65)]), fill="#EFF8FA", outline=edge)
         r = radius * .38
         draw.ellipse((x-r, y-r*1.5, x+r*.5, y+r*.2), fill="#FFFFFF")
+    elif kind == "butterfly":
+        for direction in (-1, 1):
+            points = [(a * direction, b) for a, b in [(0, 0), (.47, -.86), (1, -.63), (.93, -.17), (.68, .13), (.78, .7), (.35, .83)]]
+            draw.polygon(orient(points), fill="#D2B9E7", outline="#896C99", width=2)
+        draw.line(orient([(0, -.48), (0, .48)]), fill="#A67139", width=3)
     else:
         corners = {
             "drop": [(0, -1), (.7, .1), (.54, .74), (0, 1), (-.54, .74), (-.7, .1)],
             "gem": [(-.78, -.78), (.78, -.78), (.78, .78), (-.78, .78)],
             "silver": [(-1, -.13), (-.46, -.82), (.85, -.55), (1, .08), (.3, .78), (-.64, .58)],
+            "gold-foil": [(-1, -.13), (-.46, -.82), (.85, -.55), (1, .08), (.3, .78), (-.64, .58)],
             "shell": [(0, -.9), (.55, -.65), (1, .2), (.55, .8), (-.55, .8), (-1, .2), (-.55, -.65)],
+            "heart": [(0, -.29), (.42, -.75), (.85, -.64), (.99, -.17), (.72, .27), (0, .91),
+                      (-.72, .27), (-.99, -.17), (-.85, -.64), (-.42, -.75)],
+            "star": [(0, -1), (.2, -.25), (.82, 0), (.2, .25), (0, 1), (-.2, .25), (-.82, 0), (-.2, -.25)],
         }[kind]
-        draw.polygon(orient(corners), fill="#E8E1F1", outline="#896F87", width=2)
+        fill, edge = {"heart": ("#E989A4", "#A44D6E"), "gold-foil": ("#E4BD72", "#986632"),
+                      "star": ("#F3D18D", "#A4743E")}.get(kind, ("#E8E1F1", "#896F87"))
+        draw.polygon(orient(corners), fill=fill, outline=edge, width=2)
         draw.line(orient([(-.42, -.1), (0, -.53), (.46, -.19)]), fill="#FFFCF3", width=2)
 
 
-def _paint_nail(hex_color: str, finish: str, line: str, decor: str, charms: list[dict]) -> Image.Image:
+def _paint_nail(hex_color: str, finish: str, line: str, decor: str, charms: list[dict], material: str) -> Image.Image:
     width, height = PLATE_SIZE
     plate = Image.new("RGB", PLATE_SIZE, ImageColor.getrgb(hex_color))
+    if material:
+        texture = nail_texture(material).resize(PLATE_SIZE, Image.Resampling.LANCZOS)
+        plate.paste(texture, (0, 0), texture)
     draw = ImageDraw.Draw(plate, "RGBA")
     for x in range(width):
         shade = 13 + round(47 * (2 * x / width - 1) ** 2)
@@ -150,6 +189,15 @@ def render_design_reference(snapshot: dict, hand: str, shape: str) -> tuple[byte
     mask = _plate_mask(shape)
     specifications = []
     for index, ((finger, label), nail) in enumerate(zip(FINGERS, nails, strict=True)):
+        center = 104 + index * 176
+        ink.text((center, 276), f"{index + 1} {label}", fill="#40312C", font=font, anchor="mt")
+        fixed_style = _option(nail.get("fixedStyle"), FIXED_STYLES)
+        if fixed_style:
+            image = _fixed_style_image(fixed_style)
+            canvas.paste(image, (center - image.width // 2, 44), image)
+            specifications.append(f"{index + 1}号{finger} 固定款式{FIXED_STYLES[fixed_style]}，以参考图的颜色、纹理和饰品为准")
+            continue
+
         color = nail.get("color")
         raw_hex = color.get("hex") if isinstance(color, dict) else None
         if not isinstance(raw_hex, str) or not re.fullmatch(r"#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?", raw_hex):
@@ -158,15 +206,14 @@ def render_design_reference(snapshot: dict, hand: str, shape: str) -> tuple[byte
         finish = _option(nail.get("finish"), FINISHES, "gloss")
         line = _option(nail.get("line"), LINES)
         decor = _option(nail.get("decor"), DECORS)
+        material = _option(nail.get("material"), MATERIAL_NAMES)
         charms = _charms_for(nail)
-        center = 104 + index * 176
-        canvas.paste(_paint_nail(hex_color, finish, line, decor, charms), (center - 58, 44), mask)
-        ink.text((center, 276), f"{index + 1} {label}", fill="#40312C", font=font, anchor="mt")
+        canvas.paste(_paint_nail(hex_color, finish, line, decor, charms, material), (center - 58, 44), mask)
         ornaments = [
             f"{CHARMS[item['kind']]}（从左{_percent(item.get('x'), 50):g}%，从甲尖{_percent(item.get('y'), 47):g}%）"
             for item in charms
         ]
-        details = "、".join(filter(None, [FINISHES[finish], LINES.get(line), DECORS.get(decor), *ornaments]))
+        details = "、".join(filter(None, [MATERIAL_NAMES.get(material), FINISHES[finish], LINES.get(line), DECORS.get(decor), *ornaments]))
         specifications.append(f"{index + 1}号{finger} {hex_color} {details}")
     with BytesIO() as buffer:
         canvas.save(buffer, format="PNG")

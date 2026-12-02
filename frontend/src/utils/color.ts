@@ -59,17 +59,17 @@ export function nailSurface(hex: string, finish: Finish): Record<string, string>
   const soft = lighten(hex, 0.12)
   const deep = darken(hex, 0.16)
   const darkest = darken(hex, 0.3)
-  let background = `linear-gradient(138deg, ${light} 0%, ${hex} 43%, ${deep} 100%)`
+  let background = `linear-gradient(var(--light-angle, 128deg), ${light} 0%, ${hex} 44%, ${deep} 100%)`
 
   switch (finish) {
     case 'cat':
-      background = `linear-gradient(135deg, ${darkest} 0%, ${hex} 38%, ${soft} 58%, ${deep} 100%)`
+      background = `linear-gradient(var(--light-angle, 128deg), ${darkest} 0%, ${hex} 43%, ${soft} 55%, ${darkest} 100%)`
       break
     case 'chrome':
       background = `linear-gradient(118deg, ${lighten(hex, 0.46)} 0%, ${hex} 22%, ${darken(hex, 0.24)} 49%, ${lighten(hex, 0.34)} 67%, ${hex} 84%, ${lighten(hex, 0.18)} 100%)`
       break
     case 'matte':
-      background = `linear-gradient(145deg, ${lighten(hex, 0.1)} 0%, ${hex} 52%, ${darken(hex, 0.08)} 100%)`
+      background = `linear-gradient(var(--light-angle, 128deg), ${lighten(hex, 0.11)} 0%, ${hex} 54%, ${darken(hex, 0.1)} 100%)`
       break
     case 'pearl':
       background = `radial-gradient(circle at 30% 18%, rgba(255,255,255,.7) 0, transparent 34%),

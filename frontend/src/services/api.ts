@@ -1,4 +1,6 @@
 import { COLORS } from '../data/catalog'
+import { findFixedNailStyle } from '../data/fixedNailStyles'
+import { readNailMaterial } from '../data/nailMaterials'
 import { readOrnaments } from '../data/ornaments'
 import type {
   AssistantCard,
@@ -17,6 +19,7 @@ import type {
   DraftSource,
 } from '../types'
 import { DEFAULT_LOOK } from '../data/looks'
+import { readStudioLayout } from '../utils/studioLayout'
 
 export const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) || 'http://127.0.0.1:8000/api/v1'
 const TOKEN_KEY = 'nailed-atelier:phone-session'
@@ -149,6 +152,8 @@ export interface RemoteAuthor {
 }
 
 export interface RemoteNail {
+  fixedStyle?: unknown
+  material?: unknown
   ornaments?: unknown
   line?: NailDesign['line']
   color?: {
@@ -170,6 +175,7 @@ export interface RemoteLook {
   shape: Look['shape']
   nails: {
     theme?: string
+    studio_layout?: unknown
     left?: RemoteNail[]
     right?: RemoteNail[]
   }
@@ -359,7 +365,7 @@ export async function createRemotePost(payload: {
   name: string
   subtitle: string
   shape: Look['shape']
-  nails: Look['hands']
+  nails: RemoteLookWrite['nails']
   title: string
   caption: string
   tags: string[]
@@ -373,8 +379,12 @@ interface RemoteLookWrite {
   name: string
   subtitle: string
   shape: Look['shape']
-  nails: Look['hands'] & { theme?: string }
+  nails: Look['hands'] & { theme?: string; studio_layout?: Look['studioLayout'] }
   client_key?: string
+}
+
+export function remoteLookNails(look: Look): RemoteLookWrite['nails'] {
+  return { ...look.hands, theme: look.theme, studio_layout: look.studioLayout }
 }
 
 export async function fetchSavedLooks(): Promise<RemoteLook[]> {
@@ -465,6 +475,8 @@ function mapNail(nail: RemoteNail | undefined): NailDesign {
     color: remoteColorToPolish(nail),
     finish: normalizeFinish(nail.finish),
     decor: normalizeDecor(nail.decor),
+    fixedStyle: findFixedNailStyle(nail.fixedStyle)?.id,
+    material: readNailMaterial(nail.material),
     line: nail.line,
     ornaments: readOrnaments(nail.ornaments),
   }
@@ -487,6 +499,7 @@ export function mapRemoteLook(raw: RemoteLook, theme: string): Look {
     subtitle: raw.subtitle,
     shape: raw.shape,
     hands: mapHands(raw),
+    studioLayout: readStudioLayout(raw.nails?.studio_layout),
     theme: raw.nails?.theme || theme,
     source,
     status: raw.status === 'published' ? 'published' : raw.status === 'draft' ? 'draft' : undefined,

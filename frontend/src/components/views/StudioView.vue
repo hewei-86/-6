@@ -16,7 +16,7 @@
     </view>
 
     <view class="studio-heading">
-      <text class="studio-subtitle">轻触甲片，进入精细编辑</text>
+      <text class="studio-subtitle">{{ canvasHint }}</text>
       <view class="autosave-status">
         <view class="autosave-dot"></view>
         <text>已自动保存</text>
@@ -32,41 +32,31 @@
       <text class="ai-wear-arrow">↗</text>
     </view>
 
-    <view class="canvas-shell">
+    <view class="canvas-shell" :class="{ 'layout-enabled': drawerTab === 'layout' }">
       <view class="canvas-grain"></view>
       <text class="canvas-label left-label">LEFT HAND</text>
       <text class="canvas-label right-label">RIGHT HAND</text>
 
-      <view class="fan-hand left-hand">
+      <view v-for="hand in hands" :key="hand" class="fan-hand" :class="`${hand}-hand`">
         <view
-          v-for="(nail, index) in s.currentLook.hands.left"
-          :key="`left-${index}`"
+          v-for="(nail, index) in s.currentLook.hands[hand]"
+          :key="index"
           class="studio-nail"
-          :style="nailPosition(index, false)"
-          @tap="openNailDetail('left', index)"
+          :class="{ 'current-nail': s.selectedHand === hand && s.selectedNail === index }"
+          :data-layout-hand="hand"
+          :data-layout-index="index"
+          :style="nailStyle(hand, index)"
+          @tap="tapNail(hand, index)"
+          @touchstart="touchStart($event, hand, index)"
+          @touchmove.stop="touchMove"
+          @touchend="touchEnd"
+          @touchcancel="cancelDrag"
         >
           <NailView
             :design="nail"
             :shape="s.currentLook.shape"
             variant="fill"
-            :active="s.selectedHand === 'left' && s.selectedNail === index"
-          />
-        </view>
-      </view>
-
-      <view class="fan-hand right-hand">
-        <view
-          v-for="(nail, index) in s.currentLook.hands.right"
-          :key="`right-${index}`"
-          class="studio-nail"
-          :style="nailPosition(index, true)"
-          @tap="openNailDetail('right', index)"
-        >
-          <NailView
-            :design="nail"
-            :shape="s.currentLook.shape"
-            variant="fill"
-            :active="s.selectedHand === 'right' && s.selectedNail === index"
+            :active="s.selectedHand === hand && s.selectedNail === index"
           />
         </view>
       </view>
@@ -113,7 +103,9 @@
           <text>{{ tab.label }}</text>
         </view>
         <view class="drawer-tab-spacer"></view>
-        <text class="drawer-color-count">{{ colors.length }} COLORS</text>
+        <text v-if="drawerTab === 'color'" class="drawer-color-count">
+          {{ drawerCount }}
+        </text>
       </view>
 
       <template v-if="drawerTab === 'color'">
@@ -131,7 +123,14 @@
           </view>
         </scroll-view>
 
-        <scroll-view scroll-y class="palette-scroll" :show-scrollbar="false">
+        <scroll-view v-if="colorFamily === 'fixed'" scroll-y class="palette-scroll" :show-scrollbar="false">
+          <FixedNailGallery :removable="Boolean(selectedFixedStyle)" @preview="fixedPreview = $event" @remove="removeFixedStyle" />
+        </scroll-view>
+        <scroll-view v-else-if="colorFamily === 'material'" scroll-y class="palette-scroll" :show-scrollbar="false">
+          <NailMaterialPicker :selected="selectedColor.material" :removable="scopeHasMaterial"
+            @select="chooseMaterial" @remove="chooseMaterial()" />
+        </scroll-view>
+        <scroll-view v-else scroll-y class="palette-scroll" :show-scrollbar="false">
           <view class="palette-grid">
             <view
               v-for="color in visibleColors"
@@ -141,12 +140,16 @@
               @tap="chooseColor(color.id)"
             >
               <view class="palette-swatch-shell">
-                <view class="palette-swatch" :style="paletteStyle(color.hex)">
+                <view v-if="colorFamily === 'sample'" class="palette-sample-plate">
+                  <NailView :design="{ color, finish: color.finish, decor: 'none' }" shape="almond" variant="fill" />
+                </view>
+                <view v-else class="palette-swatch" :style="paletteStyle(color.hex)">
                   <view class="palette-swatch-shine"></view>
                   <view class="palette-swatch-glow"></view>
                 </view>
                 <view v-if="selectedColor.color.code === color.code" class="swatch-check">✓</view>
               </view>
+              <text v-if="colorFamily === 'sample'" class="palette-sample-name">{{ color.name }}</text>
               <text class="palette-code">{{ color.code }}</text>
             </view>
           </view>
@@ -175,7 +178,7 @@
         </view>
       </scroll-view>
 
-      <scroll-view v-else scroll-y class="option-scroll" :show-scrollbar="false">
+      <scroll-view v-else-if="drawerTab === 'decor'" scroll-y class="option-scroll" :show-scrollbar="false">
         <button class="place-charms" @tap="openNailDetail(s.selectedHand, s.selectedNail, true)">在当前甲片摆放饰品 ↗</button>
         <view class="decor-options">
           <button
@@ -193,12 +196,44 @@
         </view>
       </scroll-view>
 
+      <scroll-view v-else scroll-y class="option-scroll" :show-scrollbar="false">
+        <view class="layout-controls">
+          <view class="layout-heading">
+            <text>当前甲片 · {{ s.selectedHand === 'left' ? '左手' : '右手' }}{{ fingers[s.selectedNail] }}</text>
+            <button class="layout-reset" :disabled="!s.currentLook.studioLayout?.[s.selectedHand]?.[s.selectedNail]"
+              @tap="resetNail">恢复这片</button>
+          </view>
+          <view v-for="control in placementControls" :key="control.field" class="layout-size">
+            <text>{{ control.label }}</text>
+            <slider :value="selectedPlacement[control.field]" :min="control.min" :max="control.max"
+              :step="control.step" :block-size="18" activeColor="#8f6046"
+              @changing="adjustNail(control.field, $event, false)" @change="adjustNail(control.field, $event, true)" />
+            <text>{{ selectedPlacement[control.field] }}{{ control.unit }}</text>
+          </view>
+          <view class="layout-heading layout-group"><text>整手大小</text></view>
+          <view class="layout-hands">
+            <button v-for="hand in hands" :key="hand" class="layout-hand" :class="{ active: layoutHand === hand }"
+              :aria-pressed="layoutHand === hand" @tap="layoutHand = hand">
+              {{ hand === 'left' ? '左手' : '右手' }} {{ s.studioHandScale[hand] }}%
+            </button>
+          </view>
+          <view class="layout-size">
+            <text>比例</text>
+            <slider :value="s.studioHandScale[layoutHand]" :min="STUDIO_HAND_SCALE.min" :max="STUDIO_HAND_SCALE.max"
+              :step="STUDIO_HAND_SCALE.step" :block-size="18" activeColor="#8f6046"
+              @changing="setLayoutSize" @change="setLayoutSize" />
+            <text>{{ s.studioHandScale[layoutHand] }}%</text>
+          </view>
+          <button class="layout-reset" @tap="s.studioHandScale[layoutHand] = STUDIO_HAND_SCALE.initial">恢复本手默认大小</button>
+        </view>
+      </scroll-view>
+
       <view class="drawer-footer">
         <view class="current-color">
-          <view class="current-color-dot" :style="{ background: selectedColor.color.hex }"></view>
+          <view class="current-color-dot" :style="{ background: selectedFixedStyle?.hex ?? selectedColor.color.hex }"></view>
           <view class="current-color-copy">
-            <text class="current-color-name">{{ selectedColor.color.name }}</text>
-            <text class="current-color-meta">{{ selectedColor.color.code }} · {{ finishLabel }}</text>
+            <text class="current-color-name">{{ selectedFixedStyle?.name ?? selectedColor.color.name }}</text>
+            <text class="current-color-meta">{{ selectedFixedStyle ? '固定款式' : `${selectedColor.color.code} · ${finishLabel}` }}</text>
           </view>
         </view>
         <view class="complete-button" @tap="completeDesign">
@@ -208,6 +243,7 @@
       </view>
     </view>
 
+    <FixedNailPreview v-if="fixedPreview !== null" :start-at="fixedPreview" @close="fixedPreview = null" @apply="placeFixedStyle" />
     <NailDetailView
       v-model:visible="detailOpen"
       :open-decor="openDecor"
@@ -219,29 +255,49 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import NailView from '../NailView.vue'
 import NailDetailView from '../NailDetailView.vue'
+import NailMaterialPicker from '../NailMaterialPicker.vue'
+import FixedNailGallery from '../FixedNailGallery.vue'
+import FixedNailPreview from '../FixedNailPreview.vue'
 import OrnamentGlyph from '../OrnamentGlyph.vue'
 import { ORNAMENTS } from '../../data/ornaments'
+import { MATERIALS } from '../../data/nailMaterials'
+import { FIXED_NAIL_STYLES, findFixedNailStyle } from '../../data/fixedNailStyles'
+import type { FixedNailStyleId } from '../../data/fixedNailStyles'
 import { useAppStore } from '../../composables/useAppStore'
 import {
   COLOR_FAMILY_LABEL,
   COLOR_FAMILY_ORDER,
+  ATELIER_COLORS,
+  VIDEO_SAMPLE_COLORS,
   NEW_COLORS,
   FINISH_META,
   SHAPE_META,
   SHAPE_ORDER,
 } from '../../data/catalog'
 import { cloneLook } from '../../data/looks'
-import type { Look, NailShape, OrnamentKind, StudioScope } from '../../types'
+import type { Hand, Look, NailMaterial, NailShape, OrnamentKind, StudioNailPlacement, StudioScope } from '../../types'
 import { lighten } from '../../utils/color'
+import {
+  defaultStudioPlacement,
+  moveStudioPlacement,
+  STUDIO_HAND_SCALE,
+  STUDIO_NAIL_ANGLE,
+  STUDIO_NAIL_SIZE,
+  studioHandScale,
+  studioNailStyle,
+} from '../../utils/studioLayout'
 
 const app = useAppStore()
 const s = app.state
 
-const drawerTab = ref<'color' | 'shape' | 'decor'>('color')
+const drawerTab = ref<'color' | 'shape' | 'decor' | 'layout'>('color')
+const hands = ['left', 'right'] as const
+const layoutHand = ref<Hand>(s.selectedHand)
 const colorFamily = ref('all')
+const fixedPreview = ref<number | null>(null)
 const undoStack = ref<Look[]>([])
 const redoStack = ref<Look[]>([])
 const detailOpen = ref(false)
@@ -259,20 +315,53 @@ const drawerTabs = [
   { id: 'color' as const, label: '底胶与颜色', icon: '◌' },
   { id: 'shape' as const, label: '甲型', icon: '◇' },
   { id: 'decor' as const, label: '装饰', icon: '✦' },
+  { id: 'layout' as const, label: '排版', icon: '⊞' },
 ]
 const colors = computed(() => s.catalogColors)
 const colorFamilies = COLOR_FAMILY_ORDER.map((id) => ({ id, label: COLOR_FAMILY_LABEL[id] }))
-colorFamilies.splice(1, 0, { id: 'new', label: '本期新色' })
+colorFamilies.splice(1, 0,
+  { id: 'fixed', label: '固定款式' },
+  { id: 'material', label: '材质' },
+  { id: 'sample', label: '灵感样板' },
+  { id: 'new', label: '本期新色' },
+)
 const newColorCodes = new Set(NEW_COLORS.map(color => color.code))
+const atelierColorCodes = new Set(ATELIER_COLORS.map(color => color.code))
 const shapes = SHAPE_ORDER.map((id) => ({ id, ...SHAPE_META[id] }))
-const quickOrnaments: OrnamentKind[] = ['bead', 'gem', 'chain', 'bow']
+const quickOrnaments: OrnamentKind[] = ['bead', 'crystal', 'chain', 'butterfly']
 const visibleColors = computed(() => {
   if (colorFamily.value === 'all') return colors.value
+  if (colorFamily.value === 'sample') {
+    const byCode = new Map(colors.value.map(color => [color.code, color]))
+    return VIDEO_SAMPLE_COLORS.flatMap(({ code }) => byCode.get(code) ?? [])
+  }
   if (colorFamily.value === 'new') return colors.value.filter(color => color.isNew ?? newColorCodes.has(color.code))
+    .sort((a, b) => Number(atelierColorCodes.has(b.code)) - Number(atelierColorCodes.has(a.code)))
   return colors.value.filter(color => color.family === colorFamily.value)
 })
+const drawerCount = computed(() => {
+  if (colorFamily.value === 'fixed') return `${FIXED_NAIL_STYLES.length} 款`
+  if (colorFamily.value === 'material') return `${Object.keys(MATERIALS).length} 款`
+  return `${visibleColors.value.length} 色`
+})
 const selectedColor = computed(() => s.currentLook.hands[s.selectedHand][s.selectedNail])
-const finishLabel = computed(() => FINISH_META[selectedColor.value.finish].label)
+const selectedFixedStyle = computed(() => findFixedNailStyle(selectedColor.value.fixedStyle))
+const fixedGalleryActive = computed(() => drawerTab.value === 'color' && colorFamily.value === 'fixed')
+const canvasHint = computed(() => {
+  if (fixedGalleryActive.value) return '轻触甲片，选择放置位置'
+  if (drawerTab.value === 'layout') return '按住甲片拖动，调整十指排版'
+  return '轻触甲片，进入精细编辑'
+})
+const finishLabel = computed(() => {
+  const { material, finish, color } = selectedColor.value
+  const name = material ? MATERIALS[material]?.color.name : undefined
+  return name && name !== color.name ? name : FINISH_META[finish].label
+})
+const scopeHasMaterial = computed(() => {
+  if (s.studioScope === 'single') return Boolean(selectedColor.value.material && !selectedFixedStyle.value)
+  const targetHands = s.studioScope === 'five' ? [s.selectedHand] : hands
+  return targetHands.some(hand => s.currentLook.hands[hand].some(nail => nail.material && !nail.fixedStyle))
+})
 const canUndo = computed(() => undoStack.value.length > 0)
 const canRedo = computed(() => redoStack.value.length > 0)
 const scopeHint = computed(() => {
@@ -281,23 +370,175 @@ const scopeHint = computed(() => {
   return '左右手十指'
 })
 
-function nailPosition(index: number, right: boolean) {
-  const positions = [
-    { left: '8%', top: '52%', rotate: -22 },
-    { left: '22.5%', top: '20%', rotate: -11 },
-    { left: '37%', top: '5%', rotate: 0 },
-    { left: '51.5%', top: '20%', rotate: 11 },
-    { left: '66%', top: '52%', rotate: 22 },
-  ]
-  const item = positions[index] ?? positions[0]
-  return {
-    [right ? 'right' : 'left']: item.left,
-    top: item.top,
-    transform: `rotate(${item.rotate}deg)`,
-    '--nail-rotation': `${item.rotate}deg`,
-    zIndex: String(3 + (index === 2 ? 2 : index === 1 || index === 3 ? 1 : 0)),
+const fingers = ['拇指', '食指', '中指', '无名指', '小指']
+const placementControls = [
+  { field: 'size', label: '大小', unit: '%', ...STUDIO_NAIL_SIZE },
+  { field: 'angle', label: '角度', unit: '°', ...STUDIO_NAIL_ANGLE },
+] as const
+const sliderPreview = ref<StudioNailPlacement>()
+const dragPreview = ref<{ hand: Hand; index: number; placement: StudioNailPlacement }>()
+const selectedPlacement = computed(() => sliderPreview.value ?? savedPlacement(s.selectedHand, s.selectedNail))
+
+function savedPlacement(hand: Hand, index: number) {
+  return s.currentLook.studioLayout?.[hand]?.[index] ?? defaultStudioPlacement(index, hand)
+}
+
+function nailStyle(hand: Hand, index: number) {
+  const drag = dragPreview.value
+  const placement = drag?.hand === hand && drag.index === index ? drag.placement
+    : s.selectedHand === hand && s.selectedNail === index ? selectedPlacement.value
+      : savedPlacement(hand, index)
+  return studioNailStyle(index, hand, s.studioHandScale[hand], placement)
+}
+
+function writePlacement(hand: Hand, index: number, next?: StudioNailPlacement) {
+  const current = savedPlacement(hand, index)
+  if (next && current.x === next.x && current.y === next.y && current.size === next.size && current.angle === next.angle) return
+  if (!next && !s.currentLook.studioLayout?.[hand]?.[index]) return
+  snapshot()
+  const layout = s.currentLook.studioLayout ?? { left: {}, right: {} }
+  if (next) layout[hand][index] = next
+  else delete layout[hand][index]
+  if (Object.keys(layout.left).length || Object.keys(layout.right).length) s.currentLook.studioLayout = layout
+  else delete s.currentLook.studioLayout
+}
+
+function adjustNail(field: 'size' | 'angle', event: { detail: { value: number } }, commit: boolean) {
+  const { selectedHand: hand, selectedNail: index } = s
+  const next = { ...savedPlacement(hand, index), [field]: event.detail.value }
+  if (commit) {
+    writePlacement(hand, index, next)
+    sliderPreview.value = undefined
+  } else {
+    sliderPreview.value = next
   }
 }
+
+function resetNail() {
+  sliderPreview.value = undefined
+  writePlacement(s.selectedHand, s.selectedNail)
+}
+
+function setLayoutSize(event: { detail: { value: number } }) {
+  s.studioHandScale[layoutHand.value] = studioHandScale(event.detail.value)
+}
+
+type Point = { clientX: number; clientY: number; identifier?: number }
+type TouchInput = { touches: ArrayLike<Point>; changedTouches: ArrayLike<Point>; preventDefault?: () => void }
+interface Drag {
+  hand: Hand
+  index: number
+  origin: StudioNailPlacement
+  start: Point
+  latest: Point
+  rect?: { width: number; height: number }
+  released: boolean
+}
+const instance = getCurrentInstance()
+let drag: Drag | undefined
+
+function startDrag(point: Point | undefined, hand: Hand, index: number) {
+  if (drawerTab.value !== 'layout' || !point || (drag && !drag.released)) return
+  cancelDrag()
+  app.selectNail(hand, index)
+  const current: Drag = { hand, index, origin: { ...savedPlacement(hand, index) }, start: point, latest: point, released: false }
+  drag = current
+
+  // #ifdef H5
+  const bounds = (instance?.proxy?.$el as HTMLElement | undefined)?.querySelector('.fan-hand')?.getBoundingClientRect()
+  if (bounds?.width && bounds.height) {
+    current.rect = bounds
+    return
+  }
+  // #endif
+  uni.createSelectorQuery().in(instance?.proxy).select('.fan-hand').boundingClientRect(bounds => {
+    if (drag !== current) return
+    if (!bounds || Array.isArray(bounds) || !bounds.width || !bounds.height) return cancelDrag()
+    current.rect = { width: bounds.width, height: bounds.height }
+    updateDrag(current)
+    if (current.released) finishDrag()
+  }).exec()
+}
+
+function updateDrag(current: Drag) {
+  if (!current.rect) return
+  const dx = current.latest.clientX - current.start.clientX
+  const dy = current.latest.clientY - current.start.clientY
+  if (!dragPreview.value && Math.hypot(dx, dy) < 3) return
+  dragPreview.value = {
+    hand: current.hand,
+    index: current.index,
+    placement: moveStudioPlacement(current.origin, dx / current.rect.width * 100, dy / current.rect.height * 100),
+  }
+}
+
+function moveDrag(point?: Point) {
+  if (!drag || !point) return
+  drag.latest = point
+  updateDrag(drag)
+}
+
+function finishDrag(point?: Point) {
+  if (!drag) return
+  moveDrag(point)
+  if (!drag.rect) {
+    drag.released = true
+    return
+  }
+  const pending = dragPreview.value
+  if (pending) writePlacement(pending.hand, pending.index, pending.placement)
+  cancelDrag()
+}
+
+function cancelDrag() {
+  drag = undefined
+  dragPreview.value = undefined
+  // #ifdef H5
+  window.removeEventListener('mousemove', moveDrag)
+  window.removeEventListener('mouseup', finishDrag)
+  window.removeEventListener('blur', cancelDrag)
+  // #endif
+}
+
+function trackedTouch(points: ArrayLike<Point>) {
+  return drag ? Array.from(points).find(point => point.identifier === drag?.start.identifier) : undefined
+}
+
+function touchStart(event: TouchInput, hand: Hand, index: number) {
+  startDrag(event.changedTouches[0] ?? event.touches[0], hand, index)
+}
+
+function touchMove(event: TouchInput) {
+  if (!drag) return
+  event.preventDefault?.()
+  moveDrag(trackedTouch(event.touches))
+}
+
+function touchEnd(event: TouchInput) {
+  const point = trackedTouch(event.changedTouches)
+  if (point) finishDrag(point)
+}
+
+// #ifdef H5
+function mouseStart(event: MouseEvent) {
+  if (drawerTab.value !== 'layout' || event.button !== 0) return
+  const piece = (event.target as Element | null)?.closest<HTMLElement>('[data-layout-hand]')
+  const hand = piece?.dataset.layoutHand
+  if (!piece || (hand !== 'left' && hand !== 'right')) return
+  event.preventDefault()
+  startDrag(event, hand, Number(piece.dataset.layoutIndex))
+  window.addEventListener('mousemove', moveDrag)
+  window.addEventListener('mouseup', finishDrag)
+  window.addEventListener('blur', cancelDrag)
+}
+
+onMounted(() => (instance?.proxy?.$el as HTMLElement).addEventListener('mousedown', mouseStart))
+onBeforeUnmount(() => (instance?.proxy?.$el as HTMLElement).removeEventListener('mousedown', mouseStart))
+// #endif
+
+watch([drawerTab, () => s.currentLook], cancelDrag)
+watch([drawerTab, () => s.currentLook, () => s.selectedHand, () => s.selectedNail], () => { sliderPreview.value = undefined })
+onBeforeUnmount(cancelDrag)
 
 function paletteStyle(hex: string) {
   return {
@@ -327,8 +568,9 @@ function redo() {
   s.currentLook = next
 }
 
-function selectNail(hand: 'left' | 'right', index: number) {
-  app.selectNail(hand, index)
+function tapNail(hand: Hand, index: number) {
+  if (drawerTab.value === 'layout' || fixedGalleryActive.value) app.selectNail(hand, index)
+  else openNailDetail(hand, index)
 }
 
 function openNailDetail(hand: 'left' | 'right', index: number, decor = false, kind?: OrnamentKind) {
@@ -346,6 +588,24 @@ function chooseColor(colorId: string) {
   app.applyPolish(colorId, s.studioScope)
 }
 
+function chooseMaterial(id?: NailMaterial) {
+  snapshot()
+  app.applyMaterial(id, s.studioScope)
+}
+
+function placeFixedStyle(id: FixedNailStyleId, scope: StudioScope) {
+  snapshot()
+  app.applyFixedNailStyle(id, scope)
+  app.setStudioScope(scope)
+  fixedPreview.value = null
+  app.showToast('已放到工作台')
+}
+
+function removeFixedStyle() {
+  snapshot()
+  app.applyFixedNailStyle(undefined)
+}
+
 function chooseShape(shape: NailShape) {
   if (shape === s.currentLook.shape) return
   snapshot()
@@ -359,12 +619,14 @@ function clearDesign() {
     s.currentLook.hands[hand].forEach((nail) => {
       if (base) nail.color = { ...base }
       nail.finish = 'gloss'
+      delete nail.material
+      delete nail.fixedStyle
       nail.decor = 'none'
       delete nail.ornaments
       nail.line = 'none'
     })
   })
-  app.showToast('已清空颜色，可撤销')
+  app.showToast('已清空设计，可撤销')
 }
 
 function completeDesign() {
@@ -375,6 +637,29 @@ function completeDesign() {
 
 <style scoped>
 .place-charms { width:100%; background:#f0dfcd; border-radius:12px; margin:0 0 9px; font-size:14px; color:#66412b; }
+.palette-sample-plate { width: 23px; height: 36px; margin: auto; }
+.palette-sample-name { display: block; margin: 4px 0 0; font-size: 10px; color: #674831; }
+.layout-controls { padding: 10px 1px; }
+.layout-heading { display: flex; align-items: center; justify-content: space-between; color: #674831; font-size: 13px; font-weight: 700; }
+.layout-group { margin: 7px 0 5px; }
+.layout-hands { display: flex; gap: 7px; }
+.layout-hand, .layout-reset {
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid #e2cdb9;
+  border-radius: 18px;
+  background: #f7e9dc;
+  color: #6d4b35;
+  line-height: 34px;
+  font-size: 12px;
+}
+.layout-hand.active { background: #694732; border-color: #694732; color: #fff5e6; }
+.layout-hand::after, .layout-reset::after { border: 0; }
+.layout-reset[disabled] { opacity: 0.5; }
+.layout-size { display: flex; align-items: center; gap: 7px; color: #624d3c; font-size: 12px; font-variant-numeric: tabular-nums; }
+.layout-size slider { flex: 1; min-width: 0; margin: 0 6px; }
+.layout-size text { flex: none; }
+.layout-size text:last-child { width: 36px; text-align: right; }
 .studio-screen {
   height: 100%;
   min-height: 0;
@@ -564,6 +849,7 @@ function completeDesign() {
   position: absolute;
   top: 13px;
   z-index: 6;
+  pointer-events: none;
   font-family: 'Manrope', sans-serif;
   font-size: 8.5px;
   letter-spacing: 1.2px;
@@ -581,9 +867,9 @@ function completeDesign() {
 .fan-hand {
   position: absolute;
   top: 0;
-  width: 50%;
+  width: 100%;
   height: 100%;
-  z-index: 2;
+  pointer-events: none;
 }
 
 .left-hand {
@@ -596,11 +882,14 @@ function completeDesign() {
 
 .studio-nail {
   position: absolute;
-  width: 34px;
-  height: 64px;
+  pointer-events: auto;
   transform-origin: center center;
-  transition: transform 160ms ease;
+  transform: translate(-50%, -50%) rotate(var(--nail-rotation)) scale(var(--nail-scale)) scale(var(--nail-stage-fit, 1));
 }
+
+.layout-enabled .studio-nail { cursor: grab; touch-action: none; }
+.layout-enabled .studio-nail:active { cursor: grabbing; opacity: 1; }
+.layout-enabled .current-nail { z-index: 4; }
 
 .studio-nail:active {
   opacity: 0.9;
@@ -619,6 +908,7 @@ function completeDesign() {
   justify-content: space-between;
   transform: translateX(-0.5px);
   opacity: 0.16;
+  pointer-events: none;
 }
 
 .center-dot {
@@ -733,8 +1023,9 @@ function completeDesign() {
 }
 
 .drawer-tab {
+  flex: none;
   height: 32px;
-  padding: 0 11px;
+  padding: 0 8px;
   border-radius: 16px;
   display: flex;
   flex-direction: row;
@@ -761,6 +1052,8 @@ function completeDesign() {
 }
 
 .drawer-color-count {
+  flex: none;
+  white-space: nowrap;
   font-family: 'Manrope', sans-serif;
   font-size: 9px;
   letter-spacing: 1px;
@@ -1195,10 +1488,7 @@ function completeDesign() {
     height: 126px;
   }
 
-  .studio-nail {
-    width: 28px;
-    height: 52px;
-  }
+  .fan-hand { --nail-stage-fit: .76; }
 
   .studio-heading {
     margin-top: 3px;
@@ -1271,14 +1561,8 @@ function completeDesign() {
   }
 
   .fan-hand {
-    top: 50%;
-    height: min(62%, 290px);
-    transform: translateY(-50%);
-  }
-
-  .studio-nail {
-    width: clamp(29px, 3vw, 48px);
-    height: clamp(54px, 5.8vw, 92px);
+    top: max(13%, calc(50% - 145px));
+    height: min(74%, 290px);
   }
 
   .design-drawer {
