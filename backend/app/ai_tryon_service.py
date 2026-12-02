@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import base64
 import binascii
+from io import BytesIO
+from math import sqrt
 import mimetypes
 from datetime import datetime
 from pathlib import Path
@@ -9,6 +11,7 @@ from typing import Any
 from uuid import uuid4
 
 import httpx
+from PIL import Image, ImageChops, ImageOps, ImageStat, UnidentifiedImageError
 from sqlalchemy.orm import Session
 
 from .config import settings
@@ -92,16 +95,47 @@ def _data_uri(path: Path) -> str:
     return f"data:{mime};base64,{encoded}"
 
 
-def _prompt_for(user_prompt: str) -> str:
+def _prompt_for(user_prompt: str, *, retry: bool = False) -> str:
     base = (
-        "保持第一张参考图（手照）中的手型、肤色、手指数量、甲缘、戒指或袖口、背景、"
-        "拍摄角度和光线完全不变，只把五片甲面替换为第二张参考图中的美甲款式、颜色和质感。"
-        "甲片要自然贴合真实甲床，保留真实指甲高光、甲缘过渡和皮肤纹理；"
-        "不要改变手型、不要新增手指、不要拼贴或换手。"
-        "写实美妆摄影，3:4 竖幅近景，画面干净。"
+        "在第一张手部照片上做写实美甲试戴。第一张是原始底图，完整保留它的画幅、拍摄方向、"
+        "手势、每根手指的角度和位置、手型、肤色、关节纹理、戒指、袖口、背景和环境光线。"
+        "第二张只提供美甲款式，提取甲色、渐变、亮片、花纹和饰品，按第一张的实际指位贴合可见甲床。"
+        "只改第一张照片里的指甲和自然延伸的甲尖，不复制第二张的手、手势和背景。"
+        "成品像原照片中真的戴上了美甲，保留甲缘、真实高光和皮肤纹理，避免过度磨皮。"
     )
+    if retry:
+        base = (
+            "严格按第一张原照做局部修改。原图中每根手指伸直或弯曲的状态、掌心或手背朝向、"
+            "手在画面中的位置及袖口和背景都必须保持原样。按原手照的五指位置呈现款式。"
+        ) + base
     extra = user_prompt.strip()
-    return f"{base} {extra}".strip()[:2000]
+    return f"{base} 甲面补充要求（只应用于指甲）：{extra}" if extra else base
+
+
+def _read_fitting_photo(source) -> Image.Image:
+    try:
+        with Image.open(source) as photo:
+            if photo.width * photo.height > 36_000_000:
+                raise JimengError("图片像素过大，请缩小后重试")
+            return ImageOps.exif_transpose(photo).convert("RGB")
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+        raise JimengError("无法读取试戴图片，请换一张 JPEG、PNG 或 WebP 图片重试") from exc
+
+
+def _fitting_size(size: tuple[int, int]) -> str:
+    width, height = size
+    if max(size) > 16 * min(size):
+        raise JimengError("手照过窄，请换一张能看清手和指甲的照片")
+    scale = min(sqrt((1536 * 2048) / (width * height)), 4096 / max(size))
+    return f"{round(width * scale)}x{round(height * scale)}"
+
+
+def _matches_hand_framing(hand: Image.Image, generated: Image.Image) -> bool:
+    # Downsample to focus on large-scale photo changes and tolerate local nail edits.
+    size = (64, 64)
+    difference = ImageChops.difference(hand.resize(size), generated.resize(size))
+    mean_channel_difference = sum(ImageStat.Stat(difference).mean) / 3
+    return mean_channel_difference <= 45
 
 
 def _error_for(body: dict[str, Any], status_code: int) -> JimengError:
@@ -131,18 +165,25 @@ def _request_headers() -> dict[str, str]:
     }
 
 
-def _download_result(url: str, job_id: str) -> str:
+def _download_result(
+    client: httpx.Client,
+    url: str,
+    job_id: str,
+    hand: Image.Image,
+) -> str | None:
+    response = client.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=120, follow_redirects=True)
+    response.raise_for_status()
+    if not _matches_hand_framing(hand, _read_fitting_photo(BytesIO(response.content))):
+        return None
+
     folder = _media_root() / "ai-tryon" / "results"
     folder.mkdir(parents=True, exist_ok=True)
-    with httpx.Client(timeout=120, follow_redirects=True) as client:
-        response = client.get(url, headers={"User-Agent": "Mozilla/5.0"})
-        response.raise_for_status()
-        content_type = response.headers.get("content-type", "image/jpeg")
-        ext = mimetypes.guess_extension(content_type.split(";")[0]) or ".jpg"
-        if ext == ".jpe":
-            ext = ".jpg"
-        path = folder / f"{job_id}-{uuid4().hex}{ext}"
-        path.write_bytes(response.content)
+    content_type = response.headers.get("content-type", "image/jpeg")
+    ext = mimetypes.guess_extension(content_type.split(";")[0]) or ".jpg"
+    if ext == ".jpe":
+        ext = ".jpg"
+    path = folder / f"{job_id}-{uuid4().hex}{ext}"
+    path.write_bytes(response.content)
     return _relative_url(path)
 
 
@@ -160,11 +201,11 @@ def run_ai_tryon_job(job_id: int) -> None:
         hand_path = _local_path(job.hand_asset_url)
         reference_path = _local_path(job.reference_asset_url)
         user_prompt = str((job.fidelity_settings or {}).get("prompt", ""))
+        hand = _read_fitting_photo(hand_path)
         payload = {
             "model": settings.jimeng_model,
-            "prompt": _prompt_for(user_prompt),
             "image": [_data_uri(hand_path), _data_uri(reference_path)],
-            "size": "1536x2048",
+            "size": _fitting_size(hand.size),
             "response_format": "url",
             "watermark": False,
         }
@@ -173,24 +214,30 @@ def run_ai_tryon_job(job_id: int) -> None:
         db.commit()
 
         with httpx.Client(timeout=180) as client:
-            response = client.post(
-                f"{settings.jimeng_base_url.rstrip('/')}/images/generations",
-                headers=_request_headers(),
-                json=payload,
-            )
-            body = response.json() if response.content else {}
-            if response.status_code >= 400 or body.get("error"):
-                raise _error_for(body, response.status_code)
+            for retry in (False, True):
+                response = client.post(
+                    f"{settings.jimeng_base_url.rstrip('/')}/images/generations",
+                    headers=_request_headers(),
+                    json={**payload, "prompt": _prompt_for(user_prompt, retry=retry)},
+                )
+                body = response.json() if response.content else {}
+                if response.status_code >= 400 or body.get("error"):
+                    raise _error_for(body, response.status_code)
 
-            items = body.get("data") or []
-            if not items or not items[0].get("url"):
-                raise JimengError("即梦返回成功但没有图片 URL")
+                items = body.get("data") or []
+                if not items or not items[0].get("url"):
+                    raise JimengError("即梦返回成功但没有图片 URL")
 
-            job.provider_job_id = str(items[0].get("request_id") or items[0].get("id") or job.id)
-            job.result_asset_url = _download_result(str(items[0]["url"]), str(job.id))
-            job.status = "succeeded"
-            job.finished_at = datetime.utcnow()
-            db.commit()
+                result_url = _download_result(client, str(items[0]["url"]), str(job.id), hand)
+                if result_url:
+                    job.provider_job_id = str(items[0].get("request_id") or items[0].get("id") or job.id)
+                    job.result_asset_url = result_url
+                    job.status = "succeeded"
+                    job.finished_at = datetime.utcnow()
+                    db.commit()
+                    return
+
+        raise JimengError("两次生成的结果都明显偏离原手照，请重新试戴。")
     except JimengError as exc:
         if job:
             job.status = "failed"

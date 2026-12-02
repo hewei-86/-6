@@ -77,7 +77,7 @@
         </view>
         <text v-if="errorMessage" class="job-error">{{ errorMessage }}</text>
         <text v-else-if="status === 'succeeded'" class="job-note">生成已完成，结果仅自己可见，保存后才会进入作品。</text>
-        <text v-else class="job-note">已提交即梦，通常需要 20–60 秒，请保持页面打开。</text>
+        <text v-else class="job-note">正在将参考款贴合到原手照。构图偏移时会自动重试一次。</text>
       </view>
 
       <view v-if="resultUrl" class="result-card">
@@ -106,7 +106,7 @@
       <button v-if="!resultUrl" class="generate-button" :disabled="!canGenerate || generating || remainingQuota === 0" @tap="generate">
         <view class="generate-copy">
           <text class="generate-title">{{ generating ? '正在生成上手图…' : remainingQuota === 0 ? '试戴次数已用完' : '开始生成' }}</text>
-          <text class="generate-note">{{ generating ? '请稍候，AI 正在保留你的手型与光线' : '2 张图 · 约 20–60 秒' }}</text>
+          <text class="generate-note">{{ generating ? '正在生成并检查构图' : '上传手照和参考图即可试戴' }}</text>
         </view>
         <text class="generate-arrow">{{ generating ? '…' : '↗' }}</text>
       </button>
@@ -141,8 +141,6 @@ const s = app.state
 type Slot = 'hand' | 'reference'
 type JobStatus = 'idle' | 'submitted' | 'processing' | 'succeeded' | 'failed'
 
-const handPath = ref('')
-const referencePath = ref('')
 const handData = ref('')
 const referenceData = ref('')
 const handPreview = ref('')
@@ -178,7 +176,7 @@ async function refreshQuota() {
 onMounted(() => { void refreshQuota() })
 watch(() => s.membershipOpen, (open) => { if (!open) void refreshQuota() })
 
-const resultNote = '即梦 AI · Seedream 4.0 · 生成图仅用于本次预览'
+const resultNote = '即梦 AI · Seedream 4.0 · 上手效果预览'
 
 const statusText = computed(() => {
   if (status.value === 'submitted') return '已提交 · 等待即梦'
@@ -213,21 +211,24 @@ function reset() {
 }
 
 function pickImage(slot: Slot) {
+  if (generating.value) return
+  let sizeType: 'original' | 'compressed' = 'compressed'
+  // #ifdef H5
+  sizeType = 'original'
+  // #endif
   uni.chooseImage({
     count: 1,
-    sizeType: ['compressed'],
+    sizeType: [sizeType],
     sourceType: ['album', 'camera'],
     success: async (result) => {
       const path = result.tempFilePaths?.[0]
       if (!path) return
       try {
-        const data = await imageToDataUrl(path)
+        const data = await imageToDataUrl(path, 2200, .94)
         if (slot === 'hand') {
-          handPath.value = path
           handData.value = data
           handPreview.value = path
         } else {
-          referencePath.value = path
           referenceData.value = data
           referencePreview.value = path
         }

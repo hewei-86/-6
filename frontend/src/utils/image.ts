@@ -20,7 +20,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
  * Convert a chosen local image into a compact data URL for the AI API.
  * H5 is resized client-side so phone photos stay under the 10MB API limit.
  */
-export async function imageToDataUrl(path: string, maxSide = 1800): Promise<string> {
+export async function imageToDataUrl(path: string, maxSide = 1800, quality = .86): Promise<string> {
   // #ifdef H5
   const blob = await fetch(path).then((response) => response.blob())
   const original = await readAsDataUrl(blob)
@@ -32,7 +32,7 @@ export async function imageToDataUrl(path: string, maxSide = 1800): Promise<stri
   const context = canvas.getContext('2d')
   if (!context) return original
   context.drawImage(image, 0, 0, canvas.width, canvas.height)
-  return canvas.toDataURL('image/jpeg', 0.86)
+  return canvas.toDataURL('image/jpeg', quality)
   // #endif
   // #ifndef H5
   const extension = path.toLowerCase().split('.').pop() || 'jpg'
