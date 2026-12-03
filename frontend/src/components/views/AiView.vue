@@ -115,7 +115,8 @@
                         <text v-if="cardPost(card.postId)" class="recommend-author">@{{ cardPost(card.postId)?.author.name }}</text>
                         <text class="recommend-reason">{{ card.reason }}</text>
                         <view class="recommend-actions">
-                          <view v-if="cardPost(card.postId)" class="tryon-pill" @tap.stop="tryOnCard(card.postId)">用这套创作</view>
+                          <view v-if="cardPost(card.postId)" class="tryon-pill" @tap.stop="tryOnCard(card.postId)">AI 试戴</view>
+                          <view v-if="cardPost(card.postId)" class="tryon-pill" @tap.stop="createFromCard(card.postId)">用这套创作</view>
                           <text class="look-link">{{ openingPostId === card.postId ? '正在打开…' : '看原帖' }}</text>
                         </view>
                       </view>
@@ -278,6 +279,11 @@ function cardPost(postId: string) {
 }
 
 function tryOnCard(postId: string) {
+  const post = app.getPost(postId)
+  if (post) app.openPostTryOn(post)
+}
+
+function createFromCard(postId: string) {
   const post = app.getPost(postId)
   if (post) app.applyLook(post.look, 'studio')
 }

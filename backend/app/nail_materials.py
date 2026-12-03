@@ -1,8 +1,9 @@
 from functools import lru_cache
 from math import cos, pi, sin
+from pathlib import Path
 from random import Random
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 
 
 MATERIAL_NAMES = {
@@ -38,51 +39,6 @@ def _dust(draw: ImageDraw.ImageDraw, rng: Random, count: int, radius: float, col
         x, y = rng.uniform(0, width), rng.uniform(0, height)
         r = radius * rng.uniform(.32, 1)
         draw.ellipse((x-r, y-r, x+r, y+r), fill=rng.choice(colors))
-
-
-def _shell(rng: Random) -> Image.Image:
-    texture = _clouds(rng, (128, 76, 94), 62, 9)
-    texture.alpha_composite(_clouds(rng, (255, 232, 222), 145, 7))
-    width, height = TEXTURE_SIZE
-    palette = ((255, 248, 241), (254, 228, 218), (233, 225, 243), (215, 233, 233), (228, 180, 164))
-    for _ in range(64):
-        x, y = rng.randrange(width), rng.randrange(height)
-        rx, ry = rng.uniform(9, 37), rng.uniform(11, 48)
-        edge = _chip(rng, x, y, rx, ry, rng.randint(5, 8))
-        points = []
-        for i, (a, b) in enumerate(edge):
-            c, d = edge[(i + 1) % len(edge)]
-            bend = rng.uniform(.63, 1.14)
-            points.extend(((a, b), (x + ((a + c) / 2 - x) * bend, y + ((b + d) / 2 - y) * bend)))
-        chip = Image.new("RGBA", TEXTURE_SIZE)
-        draw = ImageDraw.Draw(chip)
-        satin = rng.choice(palette)
-        draw.polygon([(a + 1.6, b + 2.4) for a, b in points], fill=(135, 86, 92, rng.randint(23, 60)))
-        draw.polygon(points, fill=(*satin, rng.randint(50, 143)))
-
-        reflection = Image.new("RGBA", TEXTURE_SIZE)
-        reflect = ImageDraw.Draw(reflection)
-        tilt = rng.uniform(-.85, .85)
-        for _ in range(rng.randint(4, 9)):
-            y0 = y + ry * rng.uniform(-1, 1)
-            bend = ry * rng.uniform(-.3, .3)
-            sweep = [(x + rx * t, y0 + ry * tilt * t + bend * sin(t * pi)) for t in (-1.4, -.75, -.3, .2, .7, 1.4)]
-            tone = rng.choice((*palette, (255, 255, 248), (255, 255, 250)))
-            reflect.line(sweep, fill=(*tone, rng.randint(45, 168)), width=rng.randint(2, 11), joint="curve")
-        reflection = reflection.filter(ImageFilter.GaussianBlur(.75))
-        inside = Image.new("L", TEXTURE_SIZE)
-        ImageDraw.Draw(inside).polygon(points, fill=255)
-        reflection.putalpha(ImageChops.multiply(reflection.getchannel("A"), inside))
-        chip.alpha_composite(reflection)
-        draw = ImageDraw.Draw(chip)
-        for _ in range(rng.randint(1, 3)):
-            a = rng.randint(0, len(points) - 2)
-            draw.line((points[a], points[a + 1]), fill=(255, 250, 244, rng.randint(72, 171)), width=rng.choice((1, 2)))
-        texture.alpha_composite(chip)
-    grain = Image.new("RGBA", TEXTURE_SIZE)
-    _dust(ImageDraw.Draw(grain), rng, 460, 1.65, ((255, 255, 248, 124), (255, 245, 230, 170), (193, 137, 125, 70)))
-    texture.alpha_composite(grain)
-    return texture
 
 
 def _champagne(rng: Random) -> Image.Image:
@@ -124,7 +80,9 @@ def _fine_shimmer(rng: Random, satin: bool) -> Image.Image:
 @lru_cache(maxsize=len(MATERIAL_NAMES))
 def nail_texture(material: str) -> Image.Image:
     if material == "shell-flakes":
-        return _shell(Random(262))
+        asset = Path(__file__).parent / "assets" / "nail-materials" / "shell-flakes-v3.png"
+        with Image.open(asset) as image:
+            return image.convert("RGBA")
     if material == "champagne-flakes":
         return _champagne(Random(137))
     return _fine_shimmer(Random(421), satin=material == "pearl-satin")

@@ -1,67 +1,46 @@
 <template>
   <view v-if="visible" class="nail-detail">
-    <view class="detail-glow"></view>
-
     <view class="detail-topbar">
       <button class="detail-close ui-icon-button" aria-label="关闭单甲精修" hover-class="none" @tap="close">
         <text>✕</text>
       </button>
       <view class="detail-topbar-copy">
-        <text class="detail-kicker">SINGLE NAIL · ATELIER</text>
         <text class="detail-title">单甲精修</text>
+        <text class="detail-finger-label">{{ handLabel }} · {{ fingerLabel }}</text>
       </view>
       <view class="detail-history">
-        <view class="detail-history-btn" :class="{ disabled: !canUndo }" @tap="undo">↶</view>
-        <view class="detail-history-btn" :class="{ disabled: !canRedo }" @tap="redo">↷</view>
-      </view>
-    </view>
-
-    <view class="detail-scope">
-      <view
-        v-for="option in scopeOptions"
-        :key="option.id"
-        class="detail-scope-tab"
-        :class="{ active: s.studioScope === option.id }"
-        @tap="switchScope(option.id)"
-      >
-        {{ option.label }}
+        <button class="detail-history-btn ui-icon-button" aria-label="撤销" :disabled="!canUndo" @tap="undo">↶</button>
+        <button class="detail-history-btn ui-icon-button" aria-label="重做" :disabled="!canRedo" @tap="redo">↷</button>
       </view>
     </view>
 
     <view class="detail-stage">
-      <view class="stage-orbit orbit-one"></view>
-      <view class="stage-orbit orbit-two"></view>
-      <view class="stage-grain"></view>
-      <view class="finger-shadow"></view>
-      <view class="finger" :style="{ transform: `scale(${zoom})` }">
-        <view class="finger-highlight"></view>
-        <view class="finger-ring">
-          <view class="finger-ring-gem"></view>
-        </view>
-        <view class="detail-nail">
+      <view class="detail-scope">
+        <button v-for="option in scopeOptions" :key="option.id" class="detail-scope-tab"
+          :class="{ active: s.studioScope === option.id }" :aria-pressed="s.studioScope === option.id"
+          @tap="switchScope(option.id)">{{ option.label }}</button>
+      </view>
+      <view class="stage-center">
+        <view class="detail-nail" :class="{ 'detail-nail-fixed': fixedStyle }" :style="{ transform: `scale(${zoom})` }">
           <NailView :design="displayNail" :shape="s.currentLook.shape" variant="design" fill
             :editable="panelTab === 'decor'" :selected-ornament="selectedOrnament"
             @select-ornament="selectedOrnament = $event" @drag-start="snapshot" @move-ornament="moveOrnament" />
         </view>
       </view>
-      <view class="stage-caption">
-        <text class="stage-caption-label">{{ handLabel }} · {{ fingerLabel }}</text>
-        <text class="stage-caption-title">{{ fixedStyle?.name ?? nail.color.name }}</text>
-        <text class="stage-caption-meta">{{ fixedStyle ? '固定款式' : `${nail.color.code} · ${finishLabel}` }}</text>
-      </view>
-      <view class="stage-index">
-        <text class="stage-index-top">N°</text>
-        <text class="stage-index-number">{{ String(index + 1).padStart(2, '0') }}</text>
-      </view>
-      <view class="zoom-control">
-        <view class="zoom-btn" @tap="zoomOut">−</view>
-        <text>{{ Math.round(zoom * 100) }}%</text>
-        <view class="zoom-btn" @tap="zoomIn">+</view>
+      <view class="stage-bottom">
+        <view class="stage-caption">
+          <text class="stage-caption-title">{{ fixedStyle?.name ?? nail.color.name }}</text>
+          <text class="stage-caption-meta">{{ fixedStyle ? '固定款式' : `${nail.color.code} · ${finishLabel} · ${shapeLabel}` }}</text>
+        </view>
+        <view class="zoom-control">
+          <button class="zoom-btn" aria-label="缩小甲片" @tap="zoomOut">−</button>
+          <text>{{ Math.round(zoom * 100) }}%</text>
+          <button class="zoom-btn" aria-label="放大甲片" @tap="zoomIn">+</button>
+        </view>
       </view>
     </view>
 
     <view class="detail-panel">
-      <view class="panel-handle"></view>
       <view v-if="!fixedStyle" class="panel-tabs">
         <view
           v-for="tab in panelTabs"
@@ -80,17 +59,12 @@
           {{ charmTrayOpen ? '收起素材' : '＋ 添加饰品' }}
         </button>
         <text class="charm-count">{{ nail.ornaments?.length || 0 }} / {{ ORNAMENT_LIMIT }}</text>
-        <button class="charm-delete" :disabled="!picked" @tap="removeOrnament">删除所选</button>
       </view>
 
       <scroll-view scroll-y class="panel-scroll" :show-scrollbar="false">
         <view v-if="fixedStyle" class="fixed-detail">
           <text class="fixed-detail-hint">移除款式后，可继续编辑原来的甲面。</text>
           <button class="material-chip fixed-detail-remove" @tap="removeFixedStyle">移除固定款式</button>
-          <view class="copy-entry" @tap="copyOpen = true">
-            <text>复制此指</text>
-            <text class="copy-entry-arrow">↗</text>
-          </view>
         </view>
         <template v-else-if="panelTab === 'shape'">
           <view class="panel-section-head">
@@ -126,17 +100,14 @@
               <text>质感</text>
               <text class="panel-section-note">{{ finishLabel }}</text>
             </view>
-            <view class="finish-row">
-              <view
-                v-for="finish in finishes"
-                :key="finish.id"
-                class="finish-chip"
-                :class="{ active: nail.finish === finish.id }"
-                @tap="chooseFinish(finish.id)"
-              >
-                {{ finish.label }}
+            <scroll-view scroll-x class="finish-scroll" :show-scrollbar="false">
+              <view class="finish-row">
+                <view v-for="finish in finishes" :key="finish.id" class="finish-chip"
+                  :class="{ active: nail.finish === finish.id }" @tap="chooseFinish(finish.id)">
+                  {{ finish.label }}
+                </view>
               </view>
-            </view>
+            </scroll-view>
             <view class="panel-section-head">
               <text>底胶</text>
               <text class="panel-section-note">{{ visibleColors.length }} 色 · 单甲</text>
@@ -155,8 +126,7 @@
                 :class="{ active: nail.color.code === color.code }"
                 @tap="chooseColor(color.id)"
               >
-                <view class="color-swatch" :style="swatchStyle(color.hex)">
-                  <view class="color-swatch-shine"></view>
+                <view class="color-swatch" :style="{ background: color.surface }">
                   <view v-if="nail.color.code === color.code" class="color-check">✓</view>
                 </view>
                 <text class="color-code">{{ color.code }}</text>
@@ -186,13 +156,30 @@
               <text class="line-name">{{ line.label }}</text>
             </view>
           </view>
-          <view class="option-note">
-            <text class="option-note-label">A FINE LINE</text>
-            <text class="option-note-copy">线条会和底胶、装饰一起保留在款式配方里。</text>
-          </view>
         </template>
 
         <template v-else>
+          <view v-if="nail.ornaments?.length" class="charm-settings">
+            <view class="charm-list">
+              <button v-for="(item, i) in nail.ornaments" :key="i" :class="{ picked: selectedOrnament === i }"
+                @tap="selectedOrnament = i">{{ i + 1 }} · {{ ORNAMENTS[item.kind] }}</button>
+            </view>
+            <template v-if="picked">
+              <view class="charm-setting">
+                <text>大小</text>
+                <slider :value="picked.size" :min="12" :max="54" :block-size="16" activeColor="#996940"
+                  @changing="previewSlider('size', $event)" @change="commitSlider('size', $event)" />
+                <text>{{ sliderPreview?.size ?? picked.size }}%</text>
+              </view>
+              <view class="charm-setting">
+                <text>角度</text>
+                <slider :value="picked.angle" :min="-180" :max="180" :block-size="16" activeColor="#996940"
+                  @changing="previewSlider('angle', $event)" @change="commitSlider('angle', $event)" />
+                <text>{{ sliderPreview?.angle ?? picked.angle }}°</text>
+              </view>
+              <button class="charm-delete" @tap="removeOrnament">删除所选饰品</button>
+            </template>
+          </view>
           <template v-if="charmTrayOpen">
             <view class="charm-groups">
               <button v-for="(group, index) in ORNAMENT_GROUPS" :key="group.id" class="material-chip"
@@ -212,53 +199,16 @@
                 @tap="appendOrnaments(preset.items)">{{ preset.label }}</button>
             </view>
           </template>
-          <view v-if="nail.ornaments?.length" class="charm-settings">
-            <view class="charm-list">
-              <button v-for="(item, i) in nail.ornaments" :key="i" :class="{ picked: selectedOrnament === i }"
-                @tap="selectedOrnament = i">{{ i + 1 }} · {{ ORNAMENTS[item.kind] }}</button>
-            </view>
-            <template v-if="picked">
-              <view class="charm-setting">
-                <text>大小</text>
-                <slider :value="picked.size" :min="12" :max="54" :block-size="16" activeColor="#996940"
-                  @changing="previewSlider('size', $event)" @change="commitSlider('size', $event)" />
-                <text>{{ sliderPreview?.size ?? picked.size }}%</text>
-              </view>
-              <view class="charm-setting">
-                <text>旋转</text>
-                <slider :value="picked.angle" :min="-180" :max="180" :block-size="16" activeColor="#996940"
-                  @changing="previewSlider('angle', $event)" @change="commitSlider('angle', $event)" />
-                <text>{{ sliderPreview?.angle ?? picked.angle }}°</text>
-              </view>
-            </template>
-          </view>
           <view v-if="nail.decor && nail.decor !== 'none'" class="legacy-decor">
             <text>旧版装饰 · {{ DECOR_META[nail.decor] }}</text>
             <button class="legacy-delete" @tap="removeLegacyDecor">清除旧版装饰</button>
-          </view>
-          <view class="option-note">
-            <text class="option-note-label">COPY THIS NAIL</text>
-            <text class="option-note-copy">把当前甲面的颜色、材质、线条和装饰复制到另一根手指。</text>
-          </view>
-          <view class="copy-entry" @tap="copyOpen = true">
-            <text>复制此指</text>
-            <text class="copy-entry-arrow">↗</text>
           </view>
         </template>
       </scroll-view>
 
       <view class="panel-footer">
-        <view class="panel-footer-meta">
-          <view class="footer-color-dot" :style="{ background: fixedStyle?.hex ?? nail.color.hex }"></view>
-          <view class="footer-color-copy">
-            <text class="footer-color-name">{{ fixedStyle?.name ?? nail.color.name }}</text>
-            <text class="footer-color-sub">{{ fixedStyle ? '固定款式' : `${nail.color.code} · ${shapeLabel}` }}</text>
-          </view>
-        </view>
-        <view class="panel-done" @tap="close">
-          <text>完成</text>
-          <text class="panel-done-arrow">↗</text>
-        </view>
+        <button class="copy-entry" @tap="copyOpen = true">复制此指</button>
+        <button class="panel-done" @tap="close">完成</button>
       </view>
     </view>
 
@@ -267,10 +217,10 @@
         <view class="copy-handle"></view>
         <view class="copy-head">
           <view>
-            <text class="copy-kicker">COPY TO</text>
             <text class="copy-title">复制此指到</text>
+            <text class="copy-source">{{ handLabel }} · {{ fingerLabel }}</text>
           </view>
-          <view class="copy-close" @tap="copyOpen = false">✕</view>
+          <button class="copy-close ui-icon-button" aria-label="关闭复制面板" @tap="copyOpen = false">✕</button>
         </view>
         <view class="copy-hands">
           <view v-for="hand in handOptions" :key="hand.id" class="copy-hand">
@@ -315,7 +265,7 @@ import {
 import { cloneLook } from '../data/looks'
 import { findFixedNailStyle } from '../data/fixedNailStyles'
 import type { Finish, Hand, Look, NailLine, NailMaterial, NailOrnament, NailShape, StudioScope, OrnamentKind } from '../types'
-import { lighten } from '../utils/color'
+import { nailSurface } from '../utils/color'
 
 const props = defineProps<{
   visible: boolean
@@ -365,9 +315,12 @@ const lines: Array<{ id: NailLine; label: string }> = [
   { id: 'wave', label: '水波' },
 ]
 const colorFamily = ref('all')
-const visibleColors = computed(() => colorFamily.value === 'all'
-  ? s.catalogColors
-  : s.catalogColors.filter(color => color.family === colorFamily.value))
+const visibleColors = computed(() => {
+  const colors = colorFamily.value === 'all'
+    ? s.catalogColors
+    : s.catalogColors.filter(color => color.family === colorFamily.value)
+  return colors.map(color => ({ ...color, surface: nailSurface(color.hex, color.finish).background }))
+})
 const nail = computed(() => s.currentLook.hands[props.hand][props.index])
 const fixedStyle = computed(() => findFixedNailStyle(nail.value.fixedStyle))
 const charmGroup = ref(0)
@@ -387,7 +340,9 @@ const displayNail = computed(() => {
 watch([selectedOrnament, panelTab, () => props.visible], () => { sliderPreview.value = null })
 
 watch(() => props.visible, visible => {
+  copyOpen.value = false
   if (!visible) return
+  zoom.value = 1
   panelTab.value = props.openDecor ? 'decor' : 'color'
   colorPanel.value = nail.value.material ? 'material' : 'polish'
   colorFamily.value = 'all'
@@ -518,12 +473,6 @@ function chooseLine(line: NailLine) {
 }
 
 
-function swatchStyle(hex: string) {
-  return {
-    background: `radial-gradient(circle at 30% 20%, ${lighten(hex, 0.52)} 0%, ${hex} 42%, ${hex} 68%, ${lighten(hex, 0.12)} 100%)`,
-  }
-}
-
 function zoomIn() {
   zoom.value = Math.min(1.35, Math.round((zoom.value + 0.1) * 10) / 10)
 }
@@ -564,17 +513,18 @@ function copyToAll() {
 </script>
 
 <style scoped>
-.fixed-detail { padding: 12px 2px; }
-.fixed-detail-hint { display: block; margin-bottom: 10px; color: #755741; font-size: 12px; }
-.fixed-detail-remove { margin-bottom: 7px; }
+.fixed-detail { padding: 11px 12px; border: 1px solid #edddce; border-radius: 13px; background: #fcf3e9; }
+.fixed-detail-hint { display: block; margin-bottom: 8px; color: #755741; font-size: 12px; }
+.fixed-detail-remove { display: inline-flex; padding: 7px 11px; }
 .detail-color-tabs { display: flex; gap: 6px; padding: 4px 0 8px; }
 .charm-toolbar { display:flex; flex:none; align-items:center; gap:8px; padding:8px 0 5px; }
-.charm-toolbar button, .legacy-delete { margin:0; padding:8px 12px; border-radius:9px; font-size:12px; line-height:1.5; }
+.charm-toolbar button, .charm-delete, .legacy-delete { margin:0; padding:7px 10px; border-radius:9px; font-size:12px; line-height:1.5; }
 .charm-toolbar .charm-add { background:#513829; color:#fff5e9; }
-.charm-toolbar .charm-delete, .legacy-delete { background:#f2e5db; color:#873e37; }
+.charm-delete, .legacy-delete { background:#f4e5dc; color:#833f34; }
+.charm-delete { align-self: flex-end; margin-top: 4px; }
 .charm-count { margin-right:auto; color:#725745; font-size:11px; }
-.charm-toolbar button::after, .legacy-delete::after { border:0; }
-.charm-toolbar .charm-delete[disabled], .charm-choice[disabled] { opacity:.46; }
+.charm-toolbar button::after, .charm-delete::after, .legacy-delete::after { border:0; }
+.charm-choice[disabled] { opacity:.46; }
 .charm-groups, .charm-presets, .detail-family-row { display:flex; align-items:center; gap:5px; margin:0 0 8px; }
 .detail-family-row { display:inline-flex; white-space:nowrap; }
 .detail-families { width:100%; white-space:nowrap; }
@@ -587,13 +537,13 @@ function copyToAll() {
 .charm-choice, .charm-list button { margin:0; padding:5px 2px; border-radius:9px; background:#f4e9dc; color:#513a2a; font-size:11px; line-height:1.5; }
 .charm-choice::after, .charm-list button::after { border:0; }
 .charm-sample { width:27px; height:27px; margin:0 auto 3px; }
-.charm-settings { background:#fffaf3; border-radius:12px; padding:10px; margin-bottom:18px; }
+.charm-settings { display:flex; flex-direction:column; background:#fcf3e9; border:1px solid #edddce; border-radius:13px; padding:9px; margin-bottom:9px; }
 .charm-list, .charm-setting { display:flex; align-items:center; gap:5px; }
-.charm-list { flex-wrap:wrap; margin-bottom:8px; }
+.charm-list { flex-wrap:wrap; margin-bottom:4px; }
 .charm-list button { padding:4px 7px; }
 .charm-list .picked { background:#68432e; color:#fff7e9; }
 .charm-setting { font-size:12px; color:#674c38; }
-.charm-setting slider { flex:1; margin:8px 12px; }
+.charm-setting slider { flex:1; min-width:0; margin:4px 9px; }
 .charm-setting text:last-child { min-width:36px; text-align:right; }
 .legacy-decor { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0 0 9px; color:#674c38; font-size:12px; }
 .nail-detail {
@@ -603,373 +553,177 @@ function copyToAll() {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: #1d1713;
-  color: #f5eadc;
+  background: #f6efe6;
+  color: #4a3023;
 }
-
-.detail-glow {
-  position: absolute;
-  left: 50%;
-  top: 27%;
-  width: 420px;
-  height: 420px;
-  border-radius: 50%;
-  transform: translateX(-50%);
-  background: radial-gradient(circle, rgba(198, 165, 125, 0.22), transparent 66%);
-  pointer-events: none;
-}
-
 .detail-topbar {
-  position: relative;
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 52px 22px 8px;
   flex: none;
-}
-
-.detail-close {
-  width: 36px;
-  height: 36px;
-  border: 1px solid rgba(245, 234, 220, 0.22);
-  border-radius: 50%;
   display: flex;
   align-items: center;
-  justify-content: center;
-  color: #f5eadc;
-  font-size: 13px;
+  gap: 10px;
+  padding: calc(13px + env(safe-area-inset-top)) 16px 11px;
 }
-
-.detail-topbar-copy {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-}
-
-.detail-kicker {
-  font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
-  font-size: 7px;
-  letter-spacing: 1.8px;
-  color: rgba(245, 234, 220, 0.48);
-}
-
+.detail-topbar-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
 .detail-title {
   font-family: 'Noto Serif SC', 'Songti SC', Georgia, serif;
-  font-size: 18px;
-  letter-spacing: 1px;
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.15;
 }
-
-.detail-history {
-  display: flex;
-  gap: 6px;
-}
-
-.detail-history-btn {
-  width: 30px;
-  height: 30px;
+.detail-finger-label { color: #795d49; font-size: 12px; line-height: 1.3; }
+.detail-history { flex: none; display: flex; gap: 6px; }
+.detail-close, .detail-history-btn, .copy-close {
+  margin: 0;
+  padding: 0;
+  width: 42px;
+  height: 42px;
+  border: 1px solid #e4d1bf;
   border-radius: 50%;
-  border: 1px solid rgba(245, 234, 220, 0.16);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
-  color: rgba(245, 234, 220, 0.8);
+  background: #fdf8f0;
+  color: #604533;
+  font-size: 17px;
 }
-
-.detail-history-btn.disabled {
-  opacity: 0.28;
-}
-
-.detail-scope {
-  position: relative;
-  z-index: 3;
-  align-self: center;
-  display: flex;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 20px;
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  flex: none;
-}
-
-.detail-scope-tab {
-  min-width: 52px;
-  height: 26px;
-  padding: 0 12px;
-  border-radius: 16px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
-  font-size: 9px;
-  color: rgba(245, 234, 220, 0.55);
-}
-
-.detail-scope-tab.active {
-  background: #f5eadc;
-  color: #241b16;
-}
+.detail-close, .copy-close { font-size: 13px; }
+.detail-history-btn[disabled] { opacity: .48; }
+.detail-close::after, .detail-history-btn::after, .copy-close::after,
+.detail-scope-tab::after, .zoom-btn::after, .panel-footer button::after { border: 0; }
 
 .detail-stage {
-  position: relative;
-  z-index: 2;
+  --detail-nail-height: clamp(132px, 23.7vh, 212px);
   flex: 1;
   min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.stage-orbit {
-  position: absolute;
-  border: 1px solid rgba(198, 165, 125, 0.14);
-  border-radius: 50%;
-  pointer-events: none;
-}
-
-.orbit-one {
-  width: 300px;
-  height: 300px;
-}
-
-.orbit-two {
-  width: 230px;
-  height: 230px;
-  border-color: rgba(198, 165, 125, 0.08);
-}
-
-.stage-grain {
-  position: absolute;
-  inset: 0;
-  opacity: 0.18;
-  background-image: radial-gradient(rgba(255, 255, 255, 0.28) 0.55px, transparent 0.55px);
-  background-size: 4px 4px;
-  pointer-events: none;
-}
-
-.finger-shadow {
-  position: absolute;
-  width: 146px;
-  height: 280px;
-  border-radius: 70px 70px 34px 34px;
-  background: rgba(0, 0, 0, 0.36);
-  filter: blur(18px);
-  transform: translate(8px, 12px) rotate(4deg);
-}
-
-.finger {
-  position: relative;
-  width: 122px;
-  height: 260px;
-  border-radius: 62px 62px 30px 30px;
-  background:
-    linear-gradient(90deg, rgba(255, 255, 255, 0.1), transparent 35%),
-    linear-gradient(160deg, #b77d63 0%, #98614e 52%, #74463b 100%);
-  box-shadow:
-    inset -8px 0 14px rgba(50, 25, 18, 0.24),
-    inset 8px 0 12px rgba(255, 226, 201, 0.1),
-    0 24px 50px rgba(0, 0, 0, 0.32);
-  transform-origin: 50% 50%;
-}
-
-.finger-highlight {
-  position: absolute;
-  left: 22px;
-  top: 26px;
-  width: 18px;
-  height: 160px;
-  border-radius: 50%;
-  background: linear-gradient(180deg, rgba(255, 245, 232, 0.3), rgba(255, 245, 232, 0));
-  filter: blur(4px);
-}
-
-.finger-ring {
-  position: absolute;
-  left: 18px;
-  bottom: 54px;
-  width: 86px;
-  height: 18px;
-  border-radius: 50%;
-  border: 2px solid #c9a779;
-  opacity: 0.75;
-  transform: rotate(-3deg);
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
-}
-
-.finger-ring-gem {
-  position: absolute;
-  left: 50%;
-  top: -4px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  transform: translateX(-50%);
-  background: #f4e3c6;
-  box-shadow: 0 0 8px rgba(255, 239, 208, 0.8);
-}
-
-.detail-nail {
-  position: absolute;
-  left: 10.5%;
-  top: 8px;
-  width: 79%;
-  height: 57%;
-  z-index: 2;
-}
-
-.stage-caption {
-  position: absolute;
-  left: 24px;
-  bottom: 22px;
+  margin: 0 16px 10px;
+  padding: 10px 12px 11px;
+  border: 1px solid #e8d9c8;
+  border-radius: 22px;
+  background: radial-gradient(ellipse at 49% 43%, #fff8ee 3%, #efe4d7 57%, #e9dbca 100%);
+  box-shadow: inset 0 1px 0 #fffaef, 0 7px 16px #52361f0c;
   display: flex;
   flex-direction: column;
+}
+.detail-scope {
+  flex: none;
+  align-self: flex-end;
+  display: flex;
+  align-items: center;
   gap: 3px;
+  padding: 3px;
+  border: 1px solid #e5d4c2;
+  border-radius: 19px;
+  background: #fcf4e9a8;
 }
-
-.stage-caption-label {
-  font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
-  font-size: 7px;
-  letter-spacing: 1.4px;
-  color: rgba(245, 234, 220, 0.5);
+.detail-scope-tab {
+  margin: 0;
+  padding: 0 9px;
+  min-width: 44px;
+  border-radius: 16px;
+  background: transparent;
+  color: #6e513d;
+  font-size: 11px;
+  line-height: 27px;
 }
-
+.detail-scope-tab.active { background: #ead9c5; color: #4e3426; font-weight: 650; }
+.stage-center { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.detail-nail {
+  position: relative;
+  flex: none;
+  height: var(--detail-nail-height);
+  width: calc(var(--detail-nail-height) * .57);
+}
+.detail-nail::before {
+  content: '';
+  position: absolute;
+  inset: 9% 9% 5% 10%;
+  border-radius: 51% 46% 39% 40% / 50% 53% 26% 26%;
+  box-shadow: 8px 12px 23px rgba(67, 42, 27, .25);
+  pointer-events: none;
+}
+.detail-nail-fixed::before {
+  inset: 12% 23% 6%;
+  box-shadow: 7px 11px 19px rgba(67, 42, 27, .22);
+}
+.stage-bottom { flex: none; display: flex; justify-content: space-between; align-items: flex-end; gap: 8px; }
+.stage-caption { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .stage-caption-title {
   font-family: 'Noto Serif SC', 'Songti SC', Georgia, serif;
-  font-size: 17px;
-  letter-spacing: 0.6px;
-  color: #f5eadc;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.15;
 }
-
-.stage-caption-meta {
-  font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
-  font-size: 8px;
-  color: rgba(245, 234, 220, 0.52);
-}
-
-.stage-index {
-  position: absolute;
-  right: 24px;
-  top: 20px;
-  display: flex;
-  align-items: flex-start;
-  gap: 2px;
-  color: rgba(245, 234, 220, 0.45);
-}
-
-.stage-index-top {
-  font-size: 8px;
-  margin-top: 3px;
-}
-
-.stage-index-number {
-  font-family: 'Cormorant Garamond', Georgia, serif;
-  font-size: 28px;
-  line-height: 1;
-}
-
+.stage-caption-meta { color: #725640; font-size: 11px; line-height: 1.25; }
 .zoom-control {
-  position: absolute;
-  right: 22px;
-  bottom: 22px;
-  height: 28px;
-  padding: 0 7px;
-  border: 1px solid rgba(245, 234, 220, 0.18);
-  border-radius: 14px;
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
-  color: rgba(245, 234, 220, 0.7);
-  font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
-  font-size: 8px;
-}
-
-.zoom-btn {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(255, 255, 255, 0.08);
+  gap: 4px;
+  padding: 1px 3px;
+  border: 1px solid #e5d3bf;
+  border-radius: 20px;
+  background: #fcf6ed;
+  color: #614533;
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.zoom-control text { min-width: 32px; text-align: center; }
+.zoom-btn {
+  width: 31px;
+  margin: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #654631;
+  font-size: 16px;
+  line-height: 33px;
 }
 
 .detail-panel {
-  position: relative;
-  z-index: 4;
   flex: none;
-  height: 390px;
-  padding: 0 20px;
-  border-radius: 30px 30px 0 0;
-  background: #f8f1e7;
-  color: #241b16;
-  box-shadow: 0 -18px 60px rgba(0, 0, 0, 0.18);
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  height: clamp(270px, 45.5vh, 425px);
+  padding: 11px 16px calc(4px + env(safe-area-inset-bottom));
+  border-radius: 24px 24px 0 0;
+  border-top: 1px solid #e8dacb;
+  background: #fdf8f1;
+  box-shadow: 0 -7px 23px #5337200b;
 }
-
-.panel-handle {
-  width: 34px;
-  height: 3px;
-  margin: 9px auto 7px;
-  border-radius: 2px;
-  background: rgba(36, 27, 22, 0.16);
-}
-
 .panel-tabs {
+  flex: none;
   display: flex;
   gap: 4px;
-  flex: none;
+  padding: 3px;
+  background: #f4e9dd;
+  border-radius: 15px;
 }
-
 .panel-tab {
   flex: 1;
-  height: 44px;
-  border-radius: 13px;
+  height: 38px;
+  border-radius: 11px;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
-  font-size: 8px;
-  color: rgba(36, 27, 22, 0.45);
-}
-
-.panel-tab-icon {
+  gap: 5px;
+  color: #6d5140;
   font-size: 12px;
-  line-height: 1;
+  white-space: nowrap;
 }
-
-.panel-tab.active {
-  background: #241b16;
-  color: #f8f1e7;
-}
-
-.panel-scroll {
-  flex: 1;
-  min-height: 0;
-  margin-top: 6px;
-}
-
+.panel-tab-icon { color: #a4734d; font-size: 14px; line-height: 1; }
+.panel-tab.active { background: #fffaf3; color: #4c3123; box-shadow: 0 1px 3px #5f3e231f; font-weight: 700; }
+.panel-scroll { flex: 1; width: 100%; min-height: 0; height: 0; margin-top: 8px; }
 .panel-section-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  margin-bottom: 9px;
-  font-family: 'Noto Serif SC', 'Songti SC', Georgia, serif;
-  font-size: 12px;
+  margin-bottom: 6px;
+  color: #4d3325;
+  font-size: 13px;
+  font-weight: 650;
 }
-
-.panel-section-note {
-  font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
-  font-size: 7px;
-  letter-spacing: 0.3px;
-  color: rgba(36, 27, 22, 0.42);
-}
+.panel-section-note { color: #795c48; font-size: 11px; font-weight: 400; }
 
 .shape-grid {
   display: grid;
@@ -1010,24 +764,25 @@ function copyToAll() {
 .shell-almond { border-radius: 50% 50% 36% 36% / 64% 64% 36% 36%; }
 .shell-squoval { border-radius: 7px 7px 5px 5px; }
 .shell-square { border-radius: 3px 3px 2px 2px; }
-.shell-coffin { border-radius: 50% 50% 3px 3px / 22% 22% 3px 3px; clip-path: polygon(10% 0, 90% 0, 100% 100%, 0 100%); }
+.shell-coffin { border-radius: 4px 4px 5px 5px; transform: perspective(39px) rotateX(15deg) scale(.93, .97); }
 
 .shape-name {
   font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
-  font-size: 8px;
-  color: #241b16;
+  font-size: 11px;
+  color: #4c3224;
 }
 
 .shape-note {
   font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
-  font-size: 6px;
-  color: rgba(36, 27, 22, 0.38);
+  font-size: 9px;
+  color: #785b46;
 }
 
 .color-grid {
   display: grid;
   grid-template-columns: repeat(6, 1fr);
-  gap: 9px 6px;
+  gap: 9px 4px;
+  padding: 2px 0 8px;
 }
 
 .color-cell {
@@ -1039,9 +794,9 @@ function copyToAll() {
 
 .color-swatch {
   position: relative;
-  width: 39px;
-  height: 39px;
-  border-radius: 50%;
+  width: 26px;
+  height: 40px;
+  border-radius: 54% 54% 41% 41% / 61% 61% 22% 22%;
   box-shadow:
     inset 0 2px 4px rgba(255, 255, 255, 0.4),
     inset 0 -3px 5px rgba(26, 17, 13, 0.18),
@@ -1053,15 +808,12 @@ function copyToAll() {
   outline-offset: 2px;
 }
 
-.color-swatch-shine {
+.color-swatch::before {
+  content: '';
   position: absolute;
-  left: 23%;
-  top: 14%;
-  width: 32%;
-  height: 22%;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.45);
-  filter: blur(1px);
+  inset: 9% 51% 38% 19%;
+  background: radial-gradient(ellipse, rgba(255,255,255,.61) 8%, rgba(255,255,255,.27) 53%, transparent 76%);
+  transform: rotate(10deg);
 }
 
 .color-check {
@@ -1081,37 +833,36 @@ function copyToAll() {
 
 .color-code {
   font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
-  font-size: 6px;
-  color: rgba(36, 27, 22, 0.45);
+  font-size: 9px;
+  color: #735740;
 }
 
 .finish-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  margin: 15px 0 7px;
+  margin: 0 0 5px;
   font-family: 'Noto Serif SC', 'Songti SC', Georgia, serif;
-  font-size: 11px;
+  font-size: 13px;
 }
 
+.finish-scroll { width: 100%; white-space: nowrap; margin-bottom: 6px; }
 .finish-row {
-  display: flex;
+  display: inline-flex;
   gap: 5px;
-  overflow-x: auto;
-  padding-bottom: 3px;
 }
 
 .finish-chip {
   flex: none;
-  height: 24px;
-  padding: 0 11px;
+  height: 28px;
+  padding: 0 9px;
   border-radius: 12px;
   border: 1px solid rgba(36, 27, 22, 0.12);
   display: flex;
   align-items: center;
   font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
-  font-size: 8px;
-  color: rgba(36, 27, 22, 0.55);
+  font-size: 11px;
+  color: #6d513d;
 }
 
 .finish-chip.active {
@@ -1169,103 +920,30 @@ function copyToAll() {
 
 .line-name {
   font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
-  font-size: 7px;
-  color: rgba(36, 27, 22, 0.55);
-}
-
-.option-note {
-  margin: 12px 0 9px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.option-note-label {
-  font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
-  font-size: 6px;
-  letter-spacing: 1.2px;
-  color: rgba(36, 27, 22, 0.36);
-}
-
-.option-note-copy {
-  font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
-  font-size: 8px;
-  line-height: 1.6;
-  color: rgba(36, 27, 22, 0.5);
-}
-
-.copy-entry {
-  height: 38px;
-  margin-bottom: 8px;
-  border-radius: 13px;
-  border: 1px solid rgba(36, 27, 22, 0.14);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 13px;
-  font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
-  font-size: 9px;
-}
-
-.copy-entry-arrow {
-  font-size: 12px;
+  font-size: 11px;
+  color: #735640;
 }
 
 .panel-footer {
   flex: none;
-  height: 58px;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-top: 1px solid rgba(36, 27, 22, 0.08);
-}
-
-.panel-footer-meta {
-  display: flex;
-  align-items: center;
   gap: 8px;
+  align-items: stretch;
+  padding: 8px 0 4px;
+  border-top: 1px solid #ebded1;
 }
-
-.footer-color-dot {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.5);
+.panel-footer button {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0 11px;
+  border-radius: 13px;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 42px;
 }
-
-.footer-color-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.footer-color-name {
-  font-family: 'Noto Serif SC', 'Songti SC', Georgia, serif;
-  font-size: 10px;
-}
-
-.footer-color-sub {
-  font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
-  font-size: 6px;
-  color: rgba(36, 27, 22, 0.4);
-}
-
-.panel-done {
-  height: 36px;
-  padding: 0 15px;
-  border-radius: 18px;
-  background: #241b16;
-  color: #f8f1e7;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
-  font-size: 9px;
-}
-
-.panel-done-arrow {
-  font-size: 12px;
-}
+.copy-entry { background: #f6e9db; color: #654936; border: 1px solid #ead8c5; }
+.panel-done { background: #352319; color: #fff6e9; border: 1px solid #352319; }
 
 .copy-backdrop {
   position: absolute;
@@ -1278,9 +956,9 @@ function copyToAll() {
 
 .copy-sheet {
   width: 100%;
-  padding: 10px 20px 24px;
+  padding: 10px 18px calc(16px + env(safe-area-inset-bottom));
   border-radius: 28px 28px 0 0;
-  background: #f8f1e7;
+  background: #fdf8f1;
   color: #241b16;
 }
 
@@ -1305,27 +983,11 @@ function copyToAll() {
   gap: 3px;
 }
 
-.copy-kicker {
-  font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
-  font-size: 6px;
-  letter-spacing: 1.5px;
-  color: rgba(36, 27, 22, 0.38);
-}
+.copy-source { color: #795c48; font-size: 12px; }
 
 .copy-title {
   font-family: 'Noto Serif SC', 'Songti SC', Georgia, serif;
   font-size: 18px;
-}
-
-.copy-close {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  border: 1px solid rgba(36, 27, 22, 0.14);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 10px;
 }
 
 .copy-hands {
@@ -1342,14 +1004,13 @@ function copyToAll() {
 
 .copy-hand-label {
   font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
-  font-size: 7px;
-  letter-spacing: 1px;
-  color: rgba(36, 27, 22, 0.4);
+  font-size: 12px;
+  color: #795c48;
   margin-bottom: 2px;
 }
 
 .copy-finger {
-  height: 34px;
+  height: 39px;
   padding: 0 10px;
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.5);
@@ -1358,7 +1019,7 @@ function copyToAll() {
   align-items: center;
   justify-content: space-between;
   font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
-  font-size: 8px;
+  font-size: 12px;
 }
 
 .copy-finger.disabled {
@@ -1366,8 +1027,8 @@ function copyToAll() {
 }
 
 .copy-finger-mark {
-  font-size: 7px;
-  color: rgba(36, 27, 22, 0.4);
+  font-size: 11px;
+  color: #795c48;
 }
 
 .copy-all {
@@ -1381,44 +1042,17 @@ function copyToAll() {
   justify-content: space-between;
   padding: 0 14px;
   font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
-  font-size: 9px;
+  font-size: 13px;
 }
 
-.detail-topbar {
-  padding-top: calc(14px + env(safe-area-inset-top));
+@media (max-height: 720px) {
+  .detail-stage { --detail-nail-height: clamp(95px, 19.5vh, 148px); }
+  .detail-panel { height: 45vh; }
 }
-
-.detail-close,
-.detail-history-btn {
-  width: 44px;
-  height: 44px;
-}
-
-.detail-scope-tab,
-.panel-tab {
-  min-height: 34px;
-  font-size: 11px;
-}
-
-.copy-close {
-  width: 44px;
-  height: 44px;
-}
-
-.copy-finger {
-  min-height: 40px;
-}
-
-@media (max-height: 680px) {
-  .finger {
-    width: 88px;
-    height: 180px;
-  }
-
-  .finger-shadow {
-    width: 106px;
-    height: 196px;
-  }
+@media (max-height: 580px) {
+  .detail-topbar { padding-top: calc(6px + env(safe-area-inset-top)); padding-bottom: 6px; }
+  .detail-stage { --detail-nail-height: clamp(69px, 17vh, 101px); margin-bottom: 6px; padding-block: 5px; }
+  .detail-panel { padding-top: 5px; }
 }
 
 /* #ifdef H5 */
@@ -1426,19 +1060,22 @@ function copyToAll() {
   .nail-detail {
     left: max(0px, calc((100vw - 1050px) / 2));
     right: max(0px, calc((100vw - 1050px) / 2));
-    border-inline: 1px solid rgba(245, 234, 220, 0.15);
-    box-shadow: 0 0 0 100vmax rgba(25, 18, 14, 0.65);
+    border-inline: 1px solid #e6d6c5;
+    box-shadow: 0 0 0 100vmax rgba(43, 32, 24, .48);
   }
-
-  .detail-panel {
-    width: min(100%, 720px);
-    align-self: center;
+  .copy-sheet { width: min(100%, 550px); margin-inline: auto; }
+}
+@media (min-width: 900px) and (min-height: 640px) {
+  .nail-detail {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 10px 14px;
+    padding: 0 16px 16px;
   }
-
-  .copy-sheet {
-    width: min(100%, 520px);
-    margin-inline: auto;
-  }
+  .detail-topbar { grid-column: 1 / -1; padding-inline: 0; padding-bottom: 3px; }
+  .detail-stage { --detail-nail-height: clamp(174px, 29vh, 255px); margin: 0; }
+  .detail-panel { height: auto; border: 1px solid #ecdccd; border-radius: 22px; }
 }
 /* #endif */
 </style>

@@ -47,6 +47,8 @@ const stack = [
     tools: [
       { name: '通义千问 Qwen3.8-Max', description: 'AI 美甲顾问，结合社区作品给出搭配建议。' },
       { name: '即梦 Seedream 4.0', description: '根据手照和参考款生成美甲试戴图。' },
+      { name: 'LangChain', description: '为美甲顾问检索公开作品，按对话中的偏好和卡片顺序选款。' },
+      { name: 'LangGraph', description: '组织试戴生成与构图检查，构图明显偏离时再试一次。' },
     ],
   },
   {

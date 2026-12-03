@@ -172,6 +172,7 @@
       <view class="action-icon-button" @tap="toggleFavorite">
         <text class="action-bookmark" :class="{ active: app.isFavorite(post.id) }">⌑</text>
       </view>
+      <view class="tryon-button" @tap="app.openPostTryOn(post, activeImage)">AI 试戴</view>
       <view class="tryon-button" @tap="tryOnLook">
         <text>创作同款</text>
         <text class="tryon-arrow">↗</text>

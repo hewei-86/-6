@@ -13,7 +13,7 @@
       <view class="ai-wear-heading">
         <text class="wear-kicker">JIMENG · SEEDREAM 4.0</text>
         <text class="wear-title">把你的手，<br />交给一套新美甲。</text>
-        <text class="wear-desc">{{ design ? '上传一张单手照片，预览保存的设计戴在自己手上的效果。' : '上传一张手照和一张美甲参考图，预览参考款在你手上的效果。' }}</text>
+        <text class="wear-desc">{{ design || s.aiTryOnPost ? '款式已带入，上传一张单手照片即可试戴。' : '上传一张手照和一张美甲参考图，预览参考款在你手上的效果。' }}</text>
       </view>
 
       <view class="tryon-quota">
@@ -153,7 +153,7 @@ import {
   saveAiTryonResult,
   tryonDownloadUrl,
 } from '../../services/api'
-import { imageToDataUrl } from '../../utils/image'
+import { imageToDataUrl, postPhotoToDataUrl } from '../../utils/image'
 import { saveImageToDevice } from '../../utils/download'
 import type { Hand, Look, NailDesign } from '../../types'
 
@@ -167,7 +167,7 @@ type JobStatus = 'idle' | 'submitted' | 'processing' | 'succeeded' | 'failed'
 const handData = ref('')
 const referenceData = ref('')
 const handPreview = ref('')
-const referencePreview = ref('')
+const referencePreview = ref(s.aiTryOnPost?.photo || '')
 const prompt = ref('')
 const status = ref<JobStatus>('idle')
 const jobId = ref<number | null>(null)
@@ -208,7 +208,7 @@ const designHand = computed<Hand | null>(() => {
   if (!props.design) return null
   return differentHands.value ? selectedHand.value : 'right'
 })
-const canGenerate = computed(() => Boolean(handData.value && (props.design ? designHand.value : referenceData.value)))
+const canGenerate = computed(() => Boolean(handData.value && (props.design ? designHand.value : referencePreview.value)))
 
 async function refreshQuota() {
   try {
@@ -310,7 +310,7 @@ async function pollJob(id: number) {
 
 async function generate() {
   if (!canGenerate.value || generating.value || remainingQuota.value === 0) return
-  const look = props.design ?? s.currentLook
+  const look = props.design ?? s.aiTryOnPost?.look ?? s.currentLook
   const hand = designHand.value
   generating.value = true
   errorMessage.value = ''
@@ -335,7 +335,7 @@ async function generate() {
     }
     const job = await createAiTryonJob(hand
       ? { ...input, design_hand: hand }
-      : { ...input, reference_image: referenceData.value })
+      : { ...input, reference_image: referenceData.value || await postPhotoToDataUrl(referencePreview.value) })
     jobId.value = job.id
     status.value = job.status
     if (typeof job.remaining_quota === 'number') remainingQuota.value = job.remaining_quota

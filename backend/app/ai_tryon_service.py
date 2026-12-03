@@ -7,10 +7,11 @@ from math import sqrt
 import mimetypes
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 from uuid import uuid4
 
 import httpx
+from langgraph.graph import END, START, StateGraph
 from PIL import Image, ImageChops, ImageOps, ImageStat, UnidentifiedImageError
 from sqlalchemy.orm import Session
 
@@ -195,6 +196,45 @@ def _download_result(
     return _relative_url(path)
 
 
+class FittingState(TypedDict, total=False):
+    attempts: int
+    image_url: str
+    provider_id: str
+    result_url: str | None
+
+
+def _generate_fitting(client, payload, user_prompt, design_instructions, job_id, hand):
+    def generate(state: FittingState):
+        prompt = _prompt_for(user_prompt, retry=state["attempts"] > 0, design_instructions=design_instructions)
+        response = client.post(
+            f"{settings.jimeng_base_url.rstrip('/')}/images/generations",
+            headers=_request_headers(), json={**payload, "prompt": prompt},
+        )
+        body = response.json() if response.content else {}
+        if response.status_code >= 400 or body.get("error"):
+            raise _error_for(body, response.status_code)
+        items = body.get("data") or []
+        if not items or not items[0].get("url"):
+            raise JimengError("即梦返回成功但没有图片 URL")
+        item = items[0]
+        return {"attempts": state["attempts"] + 1, "image_url": item["url"],
+                "provider_id": str(item.get("request_id") or item.get("id") or job_id)}
+
+    def inspect(state: FittingState):
+        return {"result_url": _download_result(client, state["image_url"], str(job_id), hand)}
+
+    graph = StateGraph(FittingState)
+    graph.add_node("generate", generate)
+    graph.add_node("inspect", inspect)
+    graph.add_edge(START, "generate")
+    graph.add_edge("generate", "inspect")
+    graph.add_conditional_edges("inspect", lambda s: END if s["result_url"] or s["attempts"] >= 2 else "generate")
+    result = graph.compile().invoke({"attempts": 0})
+    if not result["result_url"]:
+        raise JimengError("两次生成的结果都明显偏离原手照，请重新试戴。")
+    return result
+
+
 def run_ai_tryon_job(job_id: int) -> None:
     db: Session = SessionLocal()
     try:
@@ -224,30 +264,12 @@ def run_ai_tryon_job(job_id: int) -> None:
         db.commit()
 
         with httpx.Client(timeout=180) as client:
-            for retry in (False, True):
-                response = client.post(
-                    f"{settings.jimeng_base_url.rstrip('/')}/images/generations",
-                    headers=_request_headers(),
-                    json={**payload, "prompt": _prompt_for(user_prompt, retry=retry, design_instructions=design_instructions)},
-                )
-                body = response.json() if response.content else {}
-                if response.status_code >= 400 or body.get("error"):
-                    raise _error_for(body, response.status_code)
-
-                items = body.get("data") or []
-                if not items or not items[0].get("url"):
-                    raise JimengError("即梦返回成功但没有图片 URL")
-
-                result_url = _download_result(client, str(items[0]["url"]), str(job.id), hand)
-                if result_url:
-                    job.provider_job_id = str(items[0].get("request_id") or items[0].get("id") or job.id)
-                    job.result_asset_url = result_url
-                    job.status = "succeeded"
-                    job.finished_at = datetime.utcnow()
-                    db.commit()
-                    return
-
-        raise JimengError("两次生成的结果都明显偏离原手照，请重新试戴。")
+            result = _generate_fitting(client, payload, user_prompt, design_instructions, job.id, hand)
+        job.provider_job_id = result["provider_id"]
+        job.result_asset_url = result["result_url"]
+        job.status = "succeeded"
+        job.finished_at = datetime.utcnow()
+        db.commit()
     except JimengError as exc:
         if job:
             job.status = "failed"

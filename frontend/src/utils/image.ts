@@ -7,6 +7,25 @@ function readAsDataUrl(blob: Blob): Promise<string> {
   })
 }
 
+export async function postPhotoToDataUrl(url: string): Promise<string> {
+  if (url.startsWith('data:image/')) return url
+  let path = url
+  try {
+    // #ifndef H5
+    if (/^https?:\/\//i.test(url)) {
+      path = await new Promise<string>((resolve, reject) => uni.downloadFile({
+        url,
+        success: result => result.statusCode === 200 ? resolve(result.tempFilePath) : reject(new Error()),
+        fail: reject,
+      }))
+    }
+    // #endif
+    return await imageToDataUrl(path, 2200, .94)
+  } catch {
+    throw new Error('这张帖子照片暂时无法读取，请更换参考图后试戴。')
+  }
+}
+
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image()

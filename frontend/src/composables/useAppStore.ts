@@ -135,6 +135,7 @@ interface AppState {
   designResultOpen: boolean
   aiTryOnOpen: boolean
   aiTryOnLook: Look | null
+  aiTryOnPost: { look: Look; photo: string } | null
   messagesOpen: boolean
   membershipOpen: boolean
   authorProfile: AuthorProfile | null
@@ -195,6 +196,7 @@ function initialState(): AppState {
     designResultOpen: false,
     aiTryOnOpen: false,
     aiTryOnLook: null,
+    aiTryOnPost: null,
     messagesOpen: false,
     membershipOpen: false,
     authorProfile: null,
@@ -405,6 +407,7 @@ export function useAppStore() {
     state.workbenchOpen = false
     state.aiTryOnOpen = false
     state.aiTryOnLook = null
+    state.aiTryOnPost = null
     state.messagesOpen = false
     state.membershipOpen = false
     state.authorProfile = null
@@ -913,6 +916,7 @@ export function useAppStore() {
 
   function openAiTryOn() {
     state.aiTryOnLook = null
+    state.aiTryOnPost = null
     state.aiTryOnOpen = true
     state.postDetailId = null
     state.publishOpen = false
@@ -930,6 +934,14 @@ export function useAppStore() {
   function closeAiTryOn() {
     state.aiTryOnOpen = false
     state.aiTryOnLook = null
+    state.aiTryOnPost = null
+  }
+
+  function openPostTryOn(post: CommunityPost, imageIndex = 0) {
+    const photo = post.images?.[imageIndex] || post.coverUrl
+    openAiTryOn()
+    if (photo) state.aiTryOnPost = { look: cloneLook(post.look), photo }
+    else state.aiTryOnLook = cloneLook(post.look)
   }
 
   function openMembership() {
@@ -1673,6 +1685,7 @@ export function useAppStore() {
     closeDesignResult,
     openAiTryOn,
     openSavedDesignTryOn,
+    openPostTryOn,
     closeAiTryOn,
     openMessages,
     closeMessages,

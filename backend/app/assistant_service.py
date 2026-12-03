@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import datetime
 
 import httpx
+from langchain.tools import tool
 from sqlalchemy.orm import Session
 
 from .config import settings
@@ -106,6 +108,53 @@ def _reason(post: Post, query: str) -> str:
     return f"{'、'.join((post.tags or [])[:2]) or '社区高人气'}，很容易戴出自己的感觉。"
 
 
+def choose_works(rows, history, query):
+    """Resolve references against the displayed order, using only currently public rows."""
+    catalog = {post.id: (post, look) for post, look in rows}
+    previous = {card.get("post_id") for message in history for card in (message.cards or [])}
+    last_cards = next((m.cards for m in reversed(history) if m.role == "assistant" and m.cards), [])
+
+    @tool
+    def lookup_card(position: int) -> list[int]:
+        """Look up a previously displayed public work by its one-based position."""
+        if 1 <= position <= len(last_cards):
+            post_id = last_cards[position - 1].get("post_id")
+            if post_id in catalog:
+                return [post_id]
+        return []
+
+    @tool
+    def search_works(preferences: str, similar_to: int | None = None) -> list[int]:
+        """Rank available public nail designs by preferences and a reference work."""
+        tags = set(catalog[similar_to][0].tags or []) if similar_to in catalog else set()
+        candidates = [row for row in rows if row[0].id not in previous] or [
+            row for row in rows if row[0].id != similar_to
+        ]
+
+        def rank(row):
+            post, look = row
+            score = _post_score(post, look, preferences) + len(tags.intersection(post.tags or []))
+            if any(word in preferences for word in ("淡", "浅色", "浅一点")):
+                if any(word in f"{post.title} {look.name} {post.caption}" for word in ("淡", "浅", "裸", "奶白")):
+                    score += 5
+            return score
+
+        return [post.id for post, _ in sorted(candidates, key=rank, reverse=True)[:3]]
+
+    ordinal = re.search(r"第\s*([一二三123])\s*[款套个张]", query)
+    anchor = None
+    if ordinal:
+        position = "一二三".find(ordinal[1]) + 1 or int(ordinal[1])
+        ids = lookup_card.invoke({"position": position})
+        if not ids or not any(word in query for word in ("更", "类似", "相似", "换", "其他", "别的")):
+            return [(*catalog[i], 0) for i in ids]
+        anchor = ids[0]
+    followup = ordinal or any(word in query for word in ("再", "换", "更", "还有", "类似", "其他", "淡一点"))
+    earlier = [m.content for m in history[-10:] if m.role == "user"] if followup else []
+    ids = search_works.invoke({"preferences": " ".join([*earlier, query]), "similar_to": anchor})
+    return [(*catalog[i], 0) for i in ids]
+
+
 def _message_public(message: AssistantMessage) -> dict:
     return {
         "id": message.id,
@@ -187,21 +236,7 @@ def create_reply(db: Session, thread: AssistantThread, body: AssistantMessageReq
         .filter(Post.status == "published", Post.visibility == "public")
         .all()
     )
-    previous = {
-        card.get("post_id")
-        for message in history
-        for card in (message.cards or [])
-    }
-    scored = sorted(
-        [
-            (post, look, _post_score(post, look, query))
-            for post, look in rows
-            if post.id not in previous
-        ],
-        key=lambda item: item[2],
-        reverse=True,
-    )
-    chosen = scored[:3] if scored else [(post, look, 0) for post, look in rows[:3]]
+    chosen = choose_works(rows, history, query)
 
     cards = [
         {"post_id": post.id, "reason": _reason(post, query)}
@@ -221,7 +256,9 @@ def create_reply(db: Session, thread: AssistantThread, body: AssistantMessageReq
     assistant = AssistantMessage(
         thread_id=thread.id,
         role="assistant",
-        content=_qwen_reply(query, history, chosen) or f"{intro} 先看看 {names or '这几套'}。",
+        content=_qwen_reply(query, history, chosen) or (
+            f"{intro} 可以看看{names}。" if chosen else "暂时没有找到对应的公开作品，可以换个款式再试试。"
+        ),
         cards=cards,
         sources=[card["post_id"] for card in cards],
     )

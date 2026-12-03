@@ -135,7 +135,12 @@ const lineStyle = computed(() => props.design.line ?? 'none')
 .layer { position: absolute; inset: 0; pointer-events: none; }
 .nail-base, .nail-rim { border-radius: inherit; }
 .nail-texture { width: 100%; height: 100%; }
-.material-shell-flakes, .material-ice-silver { --curve-light: .19; --side-shadow: .22; }
+.material-ice-silver { --curve-light: .19; --side-shadow: .22; }
+.material-shell-flakes {
+  --curve-light: .15;
+  --side-shadow: .16;
+  --rim-light: .64;
+}
 .material-champagne-flakes { --curve-light: .14; }
 .material-pearl-satin { --curve-light: .29; --side-shadow: .20; }
 
@@ -190,6 +195,23 @@ const lineStyle = computed(() => props.design.line ?? 'none')
   width: 26%; height: 65%;
   background: radial-gradient(ellipse 43% 49% at 39% 43%, rgba(255,255,255,.76), rgba(255,251,243,.30) 61%, transparent),
     radial-gradient(ellipse 51% 53% at 49% 55%, rgba(255,250,242,.30), transparent 98%);
+}
+.material-shell-flakes.finish-gloss .nail-gloss::before {
+  left: 15%;
+  top: 9%;
+  width: 23%;
+  height: 63%;
+  border-radius: 76% 38% 62% 53% / 34% 36% 57% 64%;
+  background:
+    radial-gradient(ellipse 30% 46% at 39% 47%, rgba(255,255,255,.89) 4%, rgba(255,253,248,.49) 42%, transparent 98%),
+    radial-gradient(ellipse 50% 49% at 46% 50%, rgba(255,245,230,.31), transparent 98%);
+}
+.material-shell-flakes.finish-gloss .nail-gloss::after {
+  left: 22%;
+  top: 16%;
+  width: 5%;
+  height: 15%;
+  opacity: .75;
 }
 .finish-matte .nail-grain { opacity: .11; }
 .finish-matte .nail-material {

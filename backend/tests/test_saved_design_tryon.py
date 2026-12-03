@@ -17,6 +17,7 @@ from app import ai_tryon_service
 from app.config import settings
 from app.db import Base
 from app.models import TryonJob, User
+from app.nail_materials import nail_texture
 from app.routers.ai_tryon import create_ai_tryon_job
 from app.schemas import AiTryonCreateRequest
 from app.tryon_design import render_design_reference
@@ -73,6 +74,11 @@ class SavedDesignTryonTests(TestCase):
             render_design_reference({"nails": {"right": [nail("#123456")]}}, "right", "almond")
 
     def test_material_texture_and_name_are_included_in_tryon_reference(self):
+        alpha = nail_texture("shell-flakes").getchannel("A")
+        histogram = alpha.histogram()
+        pixels = alpha.width * alpha.height
+        self.assertGreater(sum(histogram[:64]), pixels * .3)
+        self.assertGreater(sum(histogram[140:]), pixels * .2)
         source = {"color": {"hex": "#DAB4AC"}, "finish": "gloss"}
         nails = {"nails": {"left": [source, source, source, source, source]}}
         plain, _ = render_design_reference(nails, "left", "almond")

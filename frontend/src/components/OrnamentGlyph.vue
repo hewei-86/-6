@@ -41,6 +41,19 @@ defineProps<{ kind: OrnamentKind }>()
     radial-gradient(ellipse 50% 46% at 55% 54%, #59362b48, #59362b2e 54%, transparent);
 }
 
+.jewel-bead .jewel-contact,
+.jewel-drop .jewel-contact,
+.jewel-gem .jewel-contact,
+.jewel-crystal .jewel-contact {
+  top: 65%;
+  left: 54%;
+  width: 85%;
+  height: 34%;
+  background:
+    radial-gradient(ellipse 43% 22% at 48% 64%, #30201c8c 9%, #49302855 47%, transparent 95%),
+    radial-gradient(ellipse 52% 43% at 52% 55%, #6d433b53, transparent 94%);
+}
+
 .jewel-face { position: absolute; inset: 0; }
 .jewel-face::before, .jewel-face::after { content: ''; position: absolute; box-sizing: border-box; }
 
@@ -68,9 +81,9 @@ defineProps<{ kind: OrnamentKind }>()
   background:
     radial-gradient(ellipse 58% 35% at 25% 23%, #fffdecd9, transparent 76%),
     linear-gradient(145deg, #faf8ed38 24%, transparent 46%, #a9d4e659 75%, transparent),
-    conic-gradient(from 8deg at 45% 48%, #b8ceda, #eaf5f9 42deg, #748a9d 44deg, #a2bac8 84deg,
-      #e6f2f6 86deg, #bdd1dc 136deg, #536d80 139deg, #91aabb 191deg,
-      #eaf8fc 194deg, #b7d1dc 229deg, #5f7486 232deg, #abc4cf 275deg, #fafaff 291deg, #b8ceda);
+    conic-gradient(from 8deg at 45% 48%, #bbc9ce, #f6fbfc 42deg, #7c8a90 44deg, #a8bac2 84deg,
+      #f2f6f7 86deg, #c2ccd2 136deg, #5f7078 139deg, #93a6b1 191deg,
+      #f4faf9 194deg, #bccbd0 229deg, #6e797e 232deg, #acbfc8 275deg, #fffcf7 291deg, #bbc9ce);
   box-shadow: inset .5px .6px #f8fdfeaf, inset -.6px -.7px #4d687578;
 }
 .gem-glint {
