@@ -111,6 +111,7 @@ interface PersistedState {
 interface AppState {
   activeTab: TabKey
   currentLook: Look
+  studioReference: { url: string; title: string } | null
   savedLooks: Look[]
   userPosts: CommunityPost[]
   likedPostIds: string[]
@@ -172,6 +173,7 @@ function initialState(): AppState {
   return {
     activeTab: 'community',
     currentLook: cloneLook(DEFAULT_LOOK),
+    studioReference: null,
     savedLooks: [],
     userPosts: [],
     likedPostIds: [],
@@ -613,12 +615,34 @@ export function useAppStore() {
   }
 
   function applyLook(look: Look, tab: TabKey = 'studio') {
+    state.studioReference = null
     state.currentLook = cloneLook(look)
     state.selectedHand = 'right'
     state.selectedNail = 2
     state.postDetailId = null
     state.activeTab = tab
     showToast(`已换上「${look.name}」`)
+  }
+
+  function createFromPost(post: CommunityPost) {
+    const url = post.coverUrl || post.images?.[0]
+    if (post.referenceOnly || post.external || post.look.source === 'ai-tryon') {
+      if (!url) {
+        showToast('这条帖子暂无配方或参考图')
+        return
+      }
+      setTab('studio')
+      showToast('已带入参考原图')
+    } else {
+      const look = cloneLook(post.look)
+      look.id = newSavedLookId()
+      look.source = 'user'
+      delete look.coverUrl
+      delete look.status
+      delete look.publishedPostId
+      applyLook(look)
+    }
+    state.studioReference = url ? { url, title: post.title } : null
   }
 
   function serverLookId(id: string): number | undefined {
@@ -1667,6 +1691,7 @@ export function useAppStore() {
     setTryonScope,
     setStudioScope,
     applyLook,
+    createFromPost,
     saveCurrentLook,
     saveDesignToWorks,
     removeSavedLook,

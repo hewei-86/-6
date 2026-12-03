@@ -285,7 +285,7 @@ function tryOnCard(postId: string) {
 
 function createFromCard(postId: string) {
   const post = app.getPost(postId)
-  if (post) app.applyLook(post.look, 'studio')
+  if (post) app.createFromPost(post)
 }
 
 function toggleHistory() {

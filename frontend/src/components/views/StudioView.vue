@@ -6,6 +6,11 @@
         <text class="studio-title">设计你的十指</text>
       </view>
       <view class="studio-topbar-actions">
+        <button v-if="s.studioReference" class="studio-reference" hover-class="none"
+          :aria-label="`查看参考原图：${s.studioReference.title}`" @tap="previewReference">
+          <image class="studio-reference-thumb" :src="s.studioReference.url" mode="aspectFill" />
+          <text>参考原图</text>
+        </button>
         <button class="history-button ui-icon-button" :disabled="!canUndo" aria-label="撤销" hover-class="none" @tap="undo">
           <text>↶</text>
         </button>
@@ -612,6 +617,16 @@ function chooseShape(shape: NailShape) {
   app.setShape(shape)
 }
 
+function previewReference() {
+  const url = s.studioReference?.url
+  if (!url) return
+  uni.previewImage({
+    current: url,
+    urls: [url],
+    fail: () => app.showToast('参考原图暂时无法打开'),
+  })
+}
+
 function clearDesign() {
   snapshot()
   const base = s.catalogColors.find((color) => color.code === 'AY-N02') ?? s.catalogColors[0]
@@ -699,6 +714,29 @@ function completeDesign() {
   display: flex;
   flex-direction: row;
   gap: 6px;
+}
+
+.studio-reference {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  padding: 3px 7px 3px 3px;
+  border: 1px solid rgba(101, 73, 50, .18);
+  border-radius: 10px;
+  background: #fbf2e7;
+  color: #684b36;
+  font-size: 10px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.studio-reference::after { border: 0; }
+.studio-reference-thumb {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background: #eadac9;
 }
 
 .history-button {

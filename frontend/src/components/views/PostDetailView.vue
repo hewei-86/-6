@@ -272,7 +272,7 @@ watch(
 
 function tryOnLook() {
   if (!post.value) return
-  app.applyLook(post.value.look, 'studio')
+  app.createFromPost(post.value)
 }
 
 function submitComment() {

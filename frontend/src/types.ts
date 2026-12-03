@@ -101,6 +101,7 @@ export interface CommunityPost {
   sourceUrl?: string
   sourceLabel?: string
   external?: boolean
+  referenceOnly?: boolean
 }
 
 export interface ConversationPeer {

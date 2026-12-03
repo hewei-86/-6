@@ -555,6 +555,7 @@ export function mapRemotePost(raw: RemotePost): CommunityPost & { liked: boolean
     favorited: raw.favorited,
     coverUrl: raw.cover_url || undefined,
     images: raw.images?.length ? raw.images : raw.cover_url ? [raw.cover_url] : [],
+    referenceOnly: !raw.look.nails?.left?.length && !raw.look.nails?.right?.length,
   }
 }
 
