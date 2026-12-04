@@ -3,17 +3,18 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..db import get_db
 from ..deps import get_current_admin, get_current_user
-from ..models import AdminUser, Post, User
+from ..models import AdminUser, AuditLog, Post, User
 from ..salon_models import Consultation, Merchant, SalonQuote, SalonReservedTime
+from ..serializers import iso
 from .admin import _audit
 
 router = APIRouter(prefix=settings.api_prefix, tags=["salon-business"])
@@ -184,9 +185,43 @@ def submit_application(payload: MerchantInput, current: Customer, db: Db):
 
 
 @router.get("/admin/salon-merchants")
-def list_applications(admin: Admin, db: Db):
-    query = select(Merchant).order_by((Merchant.status != "pending"), Merchant.id.desc()).limit(100)
-    return [_merchant_view(row, review=True) for row in db.scalars(query)]
+def list_applications(
+    admin: Admin, db: Db,
+    status: Literal["pending", "approved", "rejected", "disabled"] | None = None,
+    q: Annotated[str, Query(max_length=100)] = "",
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+):
+    query = select(Merchant)
+    if status:
+        query = query.where(Merchant.status == status)
+    if term := q.strip():
+        query = query.where(or_(Merchant.name.contains(term, autoescape=True), Merchant.area.contains(term, autoescape=True)))
+    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+    order = Merchant.id.asc() if status == "pending" else Merchant.id.desc()
+    rows = db.scalars(query.order_by(Merchant.status != "pending", order).offset(offset).limit(limit))
+    return {"merchants": [_merchant_view(row, review=True) for row in rows], "total": total}
+
+
+@router.get("/admin/salon-merchants/{merchant_id}")
+def application_detail(merchant_id: int, admin: Admin, db: Db):
+    merchant = db.get(Merchant, merchant_id)
+    if not merchant:
+        raise HTTPException(404, "商家不存在")
+    history = db.execute(
+        select(AuditLog, AdminUser.display_name)
+        .outerjoin(AdminUser, AdminUser.id == AuditLog.admin_id)
+        .where(AuditLog.target_type == "salon_merchant", AuditLog.target_id == str(merchant_id),
+               AuditLog.action == "salon_merchant.review")
+        .order_by(AuditLog.id.desc()).limit(30)
+    )
+    return {"merchant": _merchant_view(merchant, review=True), "history": [
+        {
+            "id": entry.id, "admin_name": display_name, "created_at": iso(entry.created_at),
+            "status": (entry.after_json or {}).get("status"), "note": (entry.after_json or {}).get("review_note"),
+        }
+        for entry, display_name in history
+    ]}
 
 
 @router.post("/admin/salon-merchants/{merchant_id}/review")

@@ -9,8 +9,9 @@ from sqlalchemy.pool import StaticPool
 
 from app.config import settings
 from app.db import Base, get_db
-from app.models import AdminUser, Color, Comment, Look, Post, Report, TryonJob, User
+from app.models import AdminUser, AuditLog, Color, Comment, Look, Post, Report, TryonJob, User, UserIdentity
 from app.routers import admin, user
+from app.salon_models import Merchant
 from app.security import create_access_token
 from app.seed import seed_colors
 
@@ -37,6 +38,27 @@ class AdminOperationsTests(TestCase):
         self.addCleanup(self.client.close)
         token = create_access_token(self.operator.id, "admin")
         self.headers = {"Authorization": f"Bearer {token}"}
+
+    def test_user_phone_is_masked_until_admin_reveals_it(self):
+        phone = "13800138000"
+        self.db.add(UserIdentity(user_id=self.person.id, provider="phone", openid=phone))
+        self.db.commit()
+        prefix = f"{settings.api_prefix}/admin/users"
+        listing = self.client.get(prefix, headers=self.headers)
+        self.assertEqual(listing.json()["users"][0]["phone_masked"], "138****8000")
+        self.assertNotIn(phone, listing.text)
+        lookup = self.client.post(f"{prefix}/phone-lookup", headers=self.headers, json={"phone": phone})
+        self.assertEqual(lookup.json()["users"][0]["id"], self.person.id)
+        self.assertNotIn(phone, lookup.text)
+        reveal = f"{prefix}/{self.person.id}/phone"
+        ordinary_headers = {"Authorization": f"Bearer {create_access_token(self.person.id, 'user', auth_method='phone')}"}
+        self.assertEqual(self.client.post(reveal, headers=ordinary_headers).status_code, 403)
+        revealed = self.client.post(reveal, headers=self.headers)
+        self.assertEqual(revealed.json()["phone"], phone)
+        self.assertEqual(revealed.headers["cache-control"], "no-store")
+        entry = self.db.query(AuditLog).filter_by(action="user.phone_view").one()
+        self.assertEqual(entry.target_id, str(self.person.id))
+        self.assertNotIn(phone, str((entry.before_json, entry.after_json)))
 
     def test_report_opens_original_and_atomically_hides_comment(self):
         post = Post(user_id=self.person.id, look_id=self.look.id, title="原帖",
@@ -93,3 +115,18 @@ class AdminOperationsTests(TestCase):
         self.assertEqual(stats["generations_today"], 3)
         self.assertEqual(stats["generations_succeeded_today"], 1)
         self.assertEqual(stats["generations_failed_today"], 1)
+
+    def test_overview_counts_pending_merchants_and_reports_queue_starts_with_oldest(self):
+        self.db.add(Merchant(owner_id=self.person.id, name="待审核门店", kind="store", area="杭州"))
+        now = datetime.now(UTC).replace(tzinfo=None)
+        later = Report(reporter_user_id=self.person.id, target_type="post", target_id=1, reason="新举报", created_at=now)
+        earlier = Report(reporter_user_id=self.person.id, target_type="post", target_id=2, reason="旧举报",
+                         created_at=now - timedelta(days=1))
+        self.db.add_all([later, earlier])
+        self.db.commit()
+        prefix = f"{settings.api_prefix}/admin"
+        stats = self.client.get(f"{prefix}/overview", headers=self.headers).json()["stats"]
+        self.assertEqual(stats["pending_merchants"], 1)
+        self.assertEqual(stats["pending_reports"], 2)
+        queue = self.client.get(f"{prefix}/reports?status=pending&limit=1", headers=self.headers).json()
+        self.assertEqual(queue["reports"][0]["id"], earlier.id)

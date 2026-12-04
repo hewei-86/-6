@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
@@ -10,6 +10,7 @@ from ..config import settings
 from ..db import get_db
 from ..deps import client_meta, get_current_admin
 from ..membership_service import active_order, utcnow
+from ..salon_models import Merchant
 from ..models import (
     AdminUser,
     AuditLog,
@@ -21,6 +22,7 @@ from ..models import (
     Report,
     TryonJob,
     User,
+    UserIdentity,
 )
 from ..schemas import (
     AdminCommentPatch,
@@ -33,6 +35,7 @@ from ..schemas import (
 )
 from ..security import create_access_token, verify_password
 from ..serializers import audit_public, iso, look_public, user_public
+from .phone_auth import PhoneRequest, account_phone
 
 router = APIRouter(prefix=f"{settings.api_prefix}/admin", tags=["admin"])
 
@@ -102,6 +105,7 @@ def overview(admin: AdminUser = Depends(get_current_admin), db: Session = Depend
     new_users = db.query(func.count(User.id)).filter(User.created_at >= today, User.created_at < tomorrow).scalar() or 0
     published_posts = db.query(func.count(Post.id)).filter(Post.status == "published", Post.visibility == "public").scalar() or 0
     pending_reports = db.query(func.count(Report.id)).filter(Report.status == "pending").scalar() or 0
+    pending_merchants = db.query(func.count(Merchant.id)).filter(Merchant.status == "pending").scalar() or 0
     jobs = dict(db.query(TryonJob.status, func.count(TryonJob.id)).filter(*jobs_today).group_by(TryonJob.status).all())
     index_pending = (
         db.query(func.count(Post.id))
@@ -122,6 +126,7 @@ def overview(admin: AdminUser = Depends(get_current_admin), db: Session = Depend
             "new_users_today": new_users,
             "published_posts": published_posts,
             "pending_reports": pending_reports,
+            "pending_merchants": pending_merchants,
             "generations_today": sum(jobs.values()),
             "generations_succeeded_today": jobs.get("succeeded", 0),
             "generations_failed_today": jobs.get("failed", 0),
@@ -129,6 +134,17 @@ def overview(admin: AdminUser = Depends(get_current_admin), db: Session = Depend
             "index_done": index_done,
         },
         "recent_audits": [audit_public(log) for log in recent_logs],
+    }
+
+
+def _admin_user_row(db: Session, user: User, phone: str | None) -> dict:
+    public_posts = db.query(func.count(Post.id)).filter(Post.user_id == user.id, Post.status == "published").scalar() or 0
+    return {
+        **user_public(user),
+        "status": user.status,
+        "generation_quota": user.generation_quota,
+        "public_post_count": int(public_posts),
+        "phone_masked": f"{phone[:3]}****{phone[-4:]}" if phone else None,
     }
 
 
@@ -149,23 +165,42 @@ def list_users(
         query = query.filter(User.status == user_status)
     total = query.count()
     users = query.order_by(User.created_at.desc(), User.id.desc()).offset(offset).limit(limit).all()
-    result = []
-    for user in users:
-        public_posts = (
-            db.query(func.count(Post.id))
-            .filter(Post.user_id == user.id, Post.status == "published")
-            .scalar()
-            or 0
-        )
-        result.append(
-            {
-                **user_public(user),
-                "status": user.status,
-                "generation_quota": user.generation_quota,
-                "public_post_count": int(public_posts),
-            }
-        )
-    return {"users": result, "total": total}
+    phones = {}
+    if users:
+        identities = db.query(UserIdentity.user_id, UserIdentity.openid).filter(
+            UserIdentity.provider == "phone", UserIdentity.user_id.in_([user.id for user in users]),
+        ).order_by(UserIdentity.id).all()
+        for user_id, phone in identities:
+            phones.setdefault(user_id, phone)
+    return {"users": [_admin_user_row(db, user, phones.get(user.id)) for user in users], "total": total}
+
+
+@router.post("/users/phone-lookup")
+def lookup_user_phone(
+    payload: PhoneRequest, response: Response,
+    admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db),
+):
+    user = db.query(User).join(UserIdentity, UserIdentity.user_id == User.id).filter(
+        UserIdentity.provider == "phone", UserIdentity.openid == payload.phone,
+    ).one_or_none()
+    response.headers["Cache-Control"] = "no-store"
+    return {"users": [_admin_user_row(db, user, payload.phone)] if user else [], "total": int(user is not None)}
+
+
+@router.post("/users/{user_id}/phone")
+def reveal_user_phone(
+    user_id: int, request: Request, response: Response,
+    admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db),
+):
+    if not db.get(User, user_id):
+        raise HTTPException(404, "用户不存在")
+    phone = account_phone(db, user_id)
+    if not phone:
+        raise HTTPException(404, "该用户未绑定手机号")
+    _audit(db, admin, request, "user.phone_view", "user", user_id)
+    db.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return {"phone": phone}
 
 
 @router.get("/users/{user_id}/membership")
@@ -376,7 +411,8 @@ def list_reports(
     if report_status:
         query = query.filter(Report.status == report_status)
     total = query.count()
-    reports = query.order_by(Report.created_at.desc(), Report.id.desc()).offset(offset).limit(limit).all()
+    order = (Report.created_at.asc(), Report.id.asc()) if report_status == "pending" else (Report.created_at.desc(), Report.id.desc())
+    reports = query.order_by(*order).offset(offset).limit(limit).all()
     result = []
     for report in reports:
         reporter = db.get(User, report.reporter_user_id)

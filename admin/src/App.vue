@@ -120,15 +120,24 @@
         </div>
 
         <section v-if="activeView === 'overview'" class="view overview-view">
-          <div class="welcome-strip">
-            <div>
-              <div class="welcome-serif serif">今天，也把灵感照看好了。</div>
-              <div class="welcome-sub">
-                这里只展示平台公开内容与账号概况，不展示用户的手照、私密试戴和 AI 对话。
-              </div>
+          <section class="panel ops-inbox" aria-labelledby="ops-inbox-title">
+            <div class="ops-inbox-heading">
+              <h2 id="ops-inbox-title" class="serif">运营待办</h2>
+              <time class="muted">{{ todayLabel }}</time>
             </div>
-            <div class="welcome-date mono">{{ todayLabel }}</div>
-          </div>
+            <div class="ops-queues">
+              <button type="button" class="ops-queue" @click="switchView('salon')">
+                <span class="ops-queue-label">商家入驻待审核</span>
+                <strong class="ops-count">{{ overview?.stats.pending_merchants ?? '—' }}</strong>
+                <span class="ops-queue-link">打开审核队列 <span aria-hidden="true">›</span></span>
+              </button>
+              <button type="button" class="ops-queue" @click="openPendingReports">
+                <span class="ops-queue-label">社区举报待处理</span>
+                <strong class="ops-count">{{ overview?.stats.pending_reports ?? '—' }}</strong>
+                <span class="ops-queue-link">打开举报队列 <span aria-hidden="true">›</span></span>
+              </button>
+            </div>
+          </section>
 
           <div v-if="overview" class="stat-grid">
             <article v-for="stat in statCards" :key="stat.key" class="stat-card">
@@ -178,14 +187,6 @@
                   <h3 class="serif">日常维护</h3>
                 </div>
               </div>
-              <button class="quick-row" @click="switchView('community')">
-                <span class="quick-icon">◫</span>
-                <span class="quick-copy">
-                  <strong>处理社区内容</strong>
-                  <small>{{ overview?.stats.pending_reports || 0 }} 条举报待处理</small>
-                </span>
-                <span class="quick-arrow">→</span>
-              </button>
               <button class="quick-row" @click="switchView('colors')">
                 <span class="quick-icon">◌</span>
                 <span class="quick-copy">
@@ -229,7 +230,7 @@
           <div class="toolbar">
             <div class="search-wrap">
               <span class="search-glyph">⌕</span>
-              <input v-model="userQuery" aria-label="搜索用户" placeholder="搜索昵称或 @handle" @keyup.enter="goToPage('users', 1)" />
+              <input v-model="userQuery" aria-label="搜索用户" autocomplete="off" placeholder="昵称、账号或完整手机号" @keyup.enter="goToPage('users', 1)" />
             </div>
             <button class="ghost-button" @click="goToPage('users', 1)">搜索</button>
             <div class="toolbar-spacer"></div>
@@ -241,6 +242,7 @@
               <thead>
                 <tr>
                   <th>用户</th>
+                  <th>手机号</th>
                   <th>公开作品</th>
                   <th>免费试戴余额</th>
                   <th>状态</th>
@@ -258,6 +260,13 @@
                         <div class="cell-muted mono">{{ user.handle }}</div>
                       </div>
                     </div>
+                  </td>
+                  <td class="user-phone-cell">
+                    <template v-if="user.phone_masked">
+                      <span class="mono">{{ user.phone_masked }}</span>
+                      <button class="table-button" :aria-label="`查看${user.nickname}的手机号`" @click="showReview('phone', user)">查看</button>
+                    </template>
+                    <span v-else class="cell-muted">未绑定</span>
                   </td>
                   <td>{{ user.public_post_count }} 套</td>
                   <td>{{ user.generation_quota }} 次</td>
@@ -580,7 +589,11 @@
       </div>
       <p v-if="reviewError" class="form-error" role="alert">{{ reviewError }}</p>
       <p v-if="reviewLoading" role="status">正在加载详情…</p>
-      <template v-if="reviewData && review.kind === 'membership'">
+      <template v-if="reviewData && review.kind === 'phone'">
+        <p class="revealed-user-phone mono">{{ reviewData.phone }}</p>
+        <p class="cell-muted">本次查看已记入操作记录。</p>
+      </template>
+      <template v-else-if="reviewData && review.kind === 'membership'">
         <dl class="review-balances">
           <div><dt>免费试戴余额</dt><dd>{{ reviewData.free_remaining }} 次</dd></div>
           <div><dt>会员试戴余额</dt><dd>{{ reviewData.member_remaining }} 次</dd></div>
@@ -722,6 +735,7 @@ const reviewSaving = ref(false)
 let reviewRequest = 0
 const reviewHeading = computed(() => ({
   membership: review.value?.item.nickname + ' · 会员与订单',
+  phone: review.value?.item.nickname + ' · 手机号',
   posts: '作品详情',
   reports: '举报详情',
 })[review.value?.kind] || '详情')
@@ -833,6 +847,9 @@ function logout() {
   setToken('')
   admin.value = null
   overview.value = null
+  userQuery.value = ''
+  userSearch.value = ''
+  users.value = []
   activeView.value = 'overview'
 }
 
@@ -868,6 +885,13 @@ async function loadOverview() {
   overview.value = await request('/admin/overview')
 }
 
+function openPendingReports() {
+  communityTab.value = 'reports'
+  reportStatus.value = 'pending'
+  pages.reports.page = 1
+  switchView('community')
+}
+
 function switchCommunity(tab) {
   communityTab.value = tab
   actionError.value = ''
@@ -890,12 +914,15 @@ async function loadPage(key, target = pages[key].page) {
   listRequests[key] = ticket
   const token = getToken()
   const filters = new URLSearchParams({ limit: page.limit, offset: (target - 1) * page.limit })
-  if (key === 'users' && userSearch.value) filters.set('q', userSearch.value)
+  const phone = key === 'users' && isPhoneSearch(userSearch.value) ? userSearch.value.replace(/[ -]/g, '') : ''
+  if (key === 'users' && userSearch.value && !phone) filters.set('q', userSearch.value)
   if (key === 'reports' && reportStatus.value) filters.set('status', reportStatus.value)
   page.busy = true
   try {
     const endpoint = key === 'logs' ? 'audit-logs' : key
-    const data = await request(`/admin/${endpoint}?${filters}`)
+    const data = phone
+      ? await request('/admin/users/phone-lookup', { method: 'POST', body: { phone } })
+      : await request(`/admin/${endpoint}?${filters}`)
     if (listRequests[key] !== ticket || getToken() !== token) return
     const lastPage = Math.max(1, Math.ceil(data.total / page.limit))
     if (target > lastPage) return await loadPage(key, lastPage)
@@ -907,6 +934,10 @@ async function loadPage(key, target = pages[key].page) {
   } finally {
     if (listRequests[key] === ticket) page.busy = false
   }
+}
+
+function isPhoneSearch(value) {
+  return /^(?:\+86)?1[3-9][0-9]{9}$/.test(value.replace(/[ -]/g, ''))
 }
 
 async function loadColors() {
@@ -1016,9 +1047,9 @@ async function showReview(kind, item) {
   reviewNote.value = ''
   reviewLoading.value = true
   reviewDialog.value.showModal()
-  const route = kind === 'membership' ? `users/${item.id}/membership` : `${kind}/${item.id}`
+  const route = kind === 'phone' || kind === 'membership' ? `users/${item.id}/${kind}` : `${kind}/${item.id}`
   try {
-    const data = await request(`/admin/${route}`)
+    const data = await request(`/admin/${route}`, kind === 'phone' ? { method: 'POST' } : undefined)
     if (ticket === reviewRequest) reviewData.value = kind === 'posts' ? { post: data } : data
   } catch (error) {
     if (ticket === reviewRequest) showReviewError(error)
@@ -1195,9 +1226,11 @@ function actionLabel(action) {
   const map = {
     'admin.login': '登录后台',
     'user.update': '调整用户',
+    'user.phone_view': '查看用户手机号',
     'post.update': '处理作品',
     'comment.update': '处理评论',
     'report.update': '处理举报',
+    'salon_merchant.review': '审核商家',
     'color.create': '新增颜色',
     'color.update': '编辑颜色',
     'index.rebuild': '重建索引',
@@ -1217,6 +1250,9 @@ onMounted(restoreSession)
 </script>
 
 <style scoped>
+.user-phone-cell { white-space: nowrap; }
+.user-phone-cell .table-button { margin-left: 6px; }
+.revealed-user-phone { margin: 10px 0; font-size: 26px; font-variant-numeric: tabular-nums; }
 .list-filters, .list-pages, .color-edit-preview {
   display: flex;
   flex-wrap: wrap;
@@ -1878,38 +1914,16 @@ onMounted(restoreSession)
   animation: fade-in 220ms ease;
 }
 
-.welcome-strip {
-  min-height: 85px;
-  padding: 15px 22px;
-  border-radius: 17px;
-  background:
-    radial-gradient(circle at 92% 0%, rgba(212, 179, 140, 0.22), transparent 37%),
-    #2a201a;
-  color: #f0dfce;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.welcome-serif {
-  font-size: 19px;
-  letter-spacing: 0.8px;
-}
-
-.welcome-sub {
-  margin-top: 6px;
-  color: #e0c8b3;
-  font-size: 12px;
-  line-height: 1.5;
-  letter-spacing: 0.2px;
-}
-
-.welcome-date {
-  color: #b18f6c;
-  font-size: 7px;
-  letter-spacing: 1.2px;
-  white-space: nowrap;
-}
+.ops-inbox { display: grid; gap: 12px; }
+.ops-inbox-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.ops-inbox-heading h2 { margin: 0; font-size: 24px; }
+.ops-inbox-heading time { font-size: 12px; }
+.ops-queues { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ops-queue { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; text-align: left; gap: 4px 10px; padding: 13px; border: 1px solid #ddc6b3; border-radius: 11px; background: #f7eade; color: #493327; cursor: pointer; }
+.ops-queue:hover { border-color: #a77b59; background: #f1e0d0; }
+.ops-queue-label { font-size: 14px; font-weight: 650; }
+.ops-count { grid-row: span 2; font-size: 28px; line-height: 1; font-variant-numeric: tabular-nums; }
+.ops-queue-link { color: #704f3a; font-size: 12px; }
 
 .stat-grid {
   display: grid;
@@ -2907,12 +2921,8 @@ tbody tr:hover {
     gap: 9px;
   }
 
-  .welcome-strip {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 8px;
-    padding: 14px;
-  }
+  .ops-queue { padding: 9px; gap: 4px; }
+  .ops-count { font-size: 22px; }
 
   .toolbar {
     align-items: flex-start;

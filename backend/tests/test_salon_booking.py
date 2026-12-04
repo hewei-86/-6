@@ -34,6 +34,7 @@ class SalonBookingTests(TestCase):
             stylist_auth = bearer(stylist, "user")
             visitor_auth = bearer(visitor, "user")
             admin_auth = bearer(operator, "admin")
+            operator_name = operator.display_name
         app = FastAPI()
         app.include_router(salon.router)
 
@@ -52,8 +53,15 @@ class SalonBookingTests(TestCase):
         self.assertEqual(application.status_code, 200, application.text)
         merchant_id = application.json()["id"]
         self.assertEqual(client.get(f"{path}/merchants").json(), [])
+        queue = client.get(admin_path, headers=admin_auth, params={"status": "pending", "q": "杭州", "limit": 1}).json()
+        self.assertEqual(queue["total"], 1)
+        self.assertEqual(queue["merchants"][0]["id"], merchant_id)
+        self.assertEqual(client.get(admin_path, headers=admin_auth, params={"q": "不存在"}).json()["total"], 0)
         reviewed = client.post(f"{admin_path}/{merchant_id}/review", headers=admin_auth, json={"status": "approved"})
         self.assertEqual(reviewed.status_code, 200, reviewed.text)
+        review_detail = client.get(f"{admin_path}/{merchant_id}", headers=admin_auth).json()
+        self.assertEqual(review_detail["history"][0]["status"], "approved")
+        self.assertEqual(review_detail["history"][0]["admin_name"], operator_name)
         self.assertEqual(client.get(f"{path}/merchants").json()[0]["poi_id"], "test-POI-9")
         created = client.post(f"{path}/consultations", headers=visitor_auth,
                               json={"request_key": "http-flow-2026-01", "merchant_id": merchant_id, "notes": "做贝母短甲"})
