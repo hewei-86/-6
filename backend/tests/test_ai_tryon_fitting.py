@@ -14,7 +14,7 @@ from sqlalchemy.orm import sessionmaker
 from app import ai_tryon_service as service
 from app.config import settings
 from app.db import Base
-from app.models import TryonJob, User
+from app.models import TryonDiagnostics, TryonJob, User
 from app.routers.ai_tryon import create_ai_tryon_job, download_ai_tryon_result, save_ai_tryon_result
 from app.schemas import AiTryonCreateRequest
 
@@ -88,17 +88,24 @@ class AiTryonFittingTests(TestCase):
             service.run_ai_tryon_job(job_id)
             db.expire_all()
             job = db.get(TryonJob, job_id)
+            details = db.get(TryonDiagnostics, job_id)
+            self.assertEqual(details.attempts, 2)
+            self.assertEqual(details.quota_source, "free")
+            self.assertIsNotNone(job.started_at)
             self.assertEqual(len(prompts), 2)
             self.assertNotEqual(prompts[0], prompts[1])
             for ratio in width_requested:
                 self.assertAlmostEqual(ratio, 4 / 3, delta=.01)
             if not retry_is_aligned:
                 self.assertEqual(job.status, "failed")
+                self.assertEqual(details.failure_code, "framing_mismatch")
+                self.assertIsNotNone(details.refunded_at)
                 self.assertIsNone(job.result_asset_url)
                 self.assertEqual(user.generation_quota, 2)
                 return
 
             self.assertEqual(job.status, "succeeded")
+            self.assertIsNone(details.refunded_at)
             self.assertEqual(user.generation_quota, 1)
             downloaded = download_ai_tryon_result(job_id, True, user, db)
             self.assertEqual(downloaded.media_type, "image/png")

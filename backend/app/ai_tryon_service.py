@@ -5,7 +5,6 @@ import binascii
 from io import BytesIO
 from math import sqrt
 import mimetypes
-from datetime import datetime
 from pathlib import Path
 from typing import Any, TypedDict
 from uuid import uuid4
@@ -13,12 +12,13 @@ from uuid import uuid4
 import httpx
 from langgraph.graph import END, START, StateGraph
 from PIL import Image, ImageChops, ImageOps, ImageStat, UnidentifiedImageError
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import SessionLocal
-from .membership_service import refund_tryon_quota
-from .models import TryonJob
+from .membership_service import refund_tryon_quota, utcnow
+from .models import TryonDiagnostics, TryonJob
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 
@@ -125,16 +125,16 @@ def _read_fitting_photo(source) -> Image.Image:
     try:
         with Image.open(source) as photo:
             if photo.width * photo.height > 36_000_000:
-                raise JimengError("图片像素过大，请缩小后重试")
+                raise JimengError("图片像素过大，请缩小后重试", "invalid_input")
             return ImageOps.exif_transpose(photo).convert("RGB")
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
-        raise JimengError("无法读取试戴图片，请换一张 JPEG、PNG 或 WebP 图片重试") from exc
+        raise JimengError("无法读取试戴图片，请换一张 JPEG、PNG 或 WebP 图片重试", "invalid_input") from exc
 
 
 def _fitting_size(size: tuple[int, int]) -> str:
     width, height = size
     if max(size) > 16 * min(size):
-        raise JimengError("手照过窄，请换一张能看清手和指甲的照片")
+        raise JimengError("手照过窄，请换一张能看清手和指甲的照片", "invalid_input")
     scale = min(sqrt((1536 * 2048) / (width * height)), 4096 / max(size))
     return f"{round(width * scale)}x{round(height * scale)}"
 
@@ -154,17 +154,17 @@ def _error_for(body: dict[str, Any], status_code: int) -> JimengError:
     if code == "ModelNotOpen" or "not activated" in message.lower():
         return JimengError(
             "即梦 / Seedream 图片模型未开通：请到火山方舟控制台开通「即梦AI-图片生成4.0」后重试",
-            code,
+            "provider_not_activated",
         )
     if code in {"InvalidEndpointOrModel.NotFound", "InvalidEndpointOrModel"}:
-        return JimengError("即梦模型不可用：请检查 JIMENG_MODEL 是否已开通并有权限", code)
+        return JimengError("即梦模型不可用：请检查 JIMENG_MODEL 是否已开通并有权限", "provider_model_missing")
     if code in {"AuthenticationError", "Unauthorized"} or status_code in (401, 403):
-        return JimengError("即梦 / 火山方舟 API Key 无效或没有图片生成权限", code)
+        return JimengError("即梦 / 火山方舟 API Key 无效或没有图片生成权限", "provider_auth")
     if code in {"AccountOverdue", "QuotaExceeded"} or "balance" in message.lower():
-        return JimengError("即梦账户额度不足或已欠费，请充值后重试", code)
+        return JimengError("即梦账户额度不足或已欠费，请充值后重试", "provider_quota")
     if message:
-        return JimengError(f"即梦生成失败：{message}", code)
-    return JimengError(f"即梦生成失败（HTTP {status_code}）", code)
+        return JimengError(f"即梦生成失败：{message}", "provider_error")
+    return JimengError(f"即梦生成失败（HTTP {status_code}）", "provider_error")
 
 
 def _request_headers() -> dict[str, str]:
@@ -203,9 +203,11 @@ class FittingState(TypedDict, total=False):
     result_url: str | None
 
 
-def _generate_fitting(client, payload, user_prompt, design_instructions, job_id, hand):
+def _generate_fitting(client, payload, user_prompt, design_instructions, job_id, hand, record_attempt):
     def generate(state: FittingState):
         prompt = _prompt_for(user_prompt, retry=state["attempts"] > 0, design_instructions=design_instructions)
+        attempts = state["attempts"] + 1
+        record_attempt(attempts)
         response = client.post(
             f"{settings.jimeng_base_url.rstrip('/')}/images/generations",
             headers=_request_headers(), json={**payload, "prompt": prompt},
@@ -215,9 +217,9 @@ def _generate_fitting(client, payload, user_prompt, design_instructions, job_id,
             raise _error_for(body, response.status_code)
         items = body.get("data") or []
         if not items or not items[0].get("url"):
-            raise JimengError("即梦返回成功但没有图片 URL")
+            raise JimengError("即梦返回成功但没有图片 URL", "missing_output")
         item = items[0]
-        return {"attempts": state["attempts"] + 1, "image_url": item["url"],
+        return {"attempts": attempts, "image_url": item["url"],
                 "provider_id": str(item.get("request_id") or item.get("id") or job_id)}
 
     def inspect(state: FittingState):
@@ -231,20 +233,32 @@ def _generate_fitting(client, payload, user_prompt, design_instructions, job_id,
     graph.add_conditional_edges("inspect", lambda s: END if s["result_url"] or s["attempts"] >= 2 else "generate")
     result = graph.compile().invoke({"attempts": 0})
     if not result["result_url"]:
-        raise JimengError("两次生成的结果都明显偏离原手照，请重新试戴。")
+        raise JimengError("两次生成的结果都明显偏离原手照，请重新试戴。", "framing_mismatch")
     return result
 
 
 def run_ai_tryon_job(job_id: int) -> None:
     db: Session = SessionLocal()
+    job = None
+    diagnostics = None
     try:
-        job = db.get(TryonJob, job_id)
-        if not job or job.status not in {"submitted", "processing"}:
+        claim = db.execute(update(TryonJob).where(
+            TryonJob.id == job_id, TryonJob.status.in_(("submitted", "processing")), TryonJob.started_at.is_(None),
+        ).values(status="processing", started_at=utcnow()))
+        if claim.rowcount != 1:
             return
+        job = db.get(TryonJob, job_id)
+        diagnostics = db.get(TryonDiagnostics, job_id)
+        if diagnostics is None:
+            diagnostics = TryonDiagnostics(job_id=job_id)
+            db.add(diagnostics)
+        diagnostics.attempts = 0
+        diagnostics.failure_code = None
+        db.commit()
         if not settings.jimeng_api_key:
-            raise JimengError("服务端未配置 JIMENG_API_KEY")
+            raise JimengError("服务端未配置 JIMENG_API_KEY", "configuration")
         if not job.hand_asset_url or not job.reference_asset_url:
-            raise JimengError("缺少手照或美甲参考图")
+            raise JimengError("缺少手照或美甲参考图", "missing_input")
 
         hand_path = _local_path(job.hand_asset_url)
         reference_path = _local_path(job.reference_asset_url)
@@ -260,28 +274,33 @@ def run_ai_tryon_job(job_id: int) -> None:
             "watermark": False,
         }
 
-        job.status = "processing"
-        db.commit()
+        def record_attempt(attempts: int):
+            diagnostics.attempts = attempts
+            db.commit()
 
         with httpx.Client(timeout=180) as client:
-            result = _generate_fitting(client, payload, user_prompt, design_instructions, job.id, hand)
+            result = _generate_fitting(client, payload, user_prompt, design_instructions, job.id, hand, record_attempt)
         job.provider_job_id = result["provider_id"]
         job.result_asset_url = result["result_url"]
         job.status = "succeeded"
-        job.finished_at = datetime.utcnow()
+        job.finished_at = utcnow()
         db.commit()
     except JimengError as exc:
         if job:
             job.status = "failed"
             job.error_message = str(exc)[:1000]
-            job.finished_at = datetime.utcnow()
+            job.finished_at = utcnow()
+            if diagnostics is not None:
+                diagnostics.failure_code = exc.code or "unknown"
             refund_tryon_quota(db, job)
             db.commit()
     except Exception as exc:  # noqa: BLE001 - background task must never crash the server
         if job:
             job.status = "failed"
             job.error_message = f"AI 一键穿戴任务异常：{type(exc).__name__}"[:1000]
-            job.finished_at = datetime.utcnow()
+            job.finished_at = utcnow()
+            if diagnostics is not None:
+                diagnostics.failure_code = "provider_timeout" if isinstance(exc, httpx.TimeoutException) else "internal"
             refund_tryon_quota(db, job)
             db.commit()
     finally:

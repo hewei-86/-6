@@ -123,6 +123,11 @@
         </button>
       </view>
 
+      <button v-if="status === 'succeeded' && resultUrl" class="result-feedback"
+        :disabled="feedbackSent || sendingFeedback" @tap="pickFeedback">
+        {{ feedbackSent ? '已提交效果反馈' : sendingFeedback ? '正在提交…' : '结果不符？反馈效果' }}
+      </button>
+
       <button v-if="!resultUrl" class="generate-button" :disabled="!canGenerate || generating || remainingQuota === 0" @tap="generate">
         <view class="generate-copy">
           <text class="generate-title">{{ generating ? '正在生成上手图…' : remainingQuota === 0 ? '试戴次数已用完' : '开始生成' }}</text>
@@ -151,7 +156,9 @@ import {
   getMembership,
   mapRemoteLook,
   saveAiTryonResult,
+  submitAiTryonFeedback,
   tryonDownloadUrl,
+  type AiTryonFeedbackReason,
 } from '../../services/api'
 import { imageToDataUrl, postPhotoToDataUrl } from '../../utils/image'
 import { saveImageToDevice } from '../../utils/download'
@@ -172,6 +179,8 @@ const prompt = ref('')
 const status = ref<JobStatus>('idle')
 const jobId = ref<number | null>(null)
 const resultUrl = ref('')
+const feedbackSent = ref(false)
+const sendingFeedback = ref(false)
 const errorMessage = ref('')
 const generating = ref(false)
 const saving = ref(false)
@@ -248,6 +257,7 @@ function reset() {
   status.value = 'idle'
   jobId.value = null
   resultUrl.value = ''
+  feedbackSent.value = false
   errorMessage.value = ''
   generating.value = false
   saved.value = false
@@ -292,6 +302,7 @@ async function pollJob(id: number) {
     if (typeof job.remaining_quota === 'number') remainingQuota.value = job.remaining_quota
     if (job.status === 'succeeded') {
       resultUrl.value = job.result_url || ''
+      feedbackSent.value = Boolean(job.feedback_reason)
       errorMessage.value = ''
       stopTimers()
       generating.value = false
@@ -308,6 +319,29 @@ async function pollJob(id: number) {
   }
 }
 
+function pickFeedback() {
+  const id = jobId.value
+  if (!id || feedbackSent.value || sendingFeedback.value) return
+  const reasons: AiTryonFeedbackReason[] = ['hand_changed', 'design_mismatch', 'other']
+  uni.showActionSheet({
+    itemList: ['手部变化明显', '美甲款式不符', '其他效果问题'],
+    success: async ({ tapIndex }) => {
+      const reason = reasons[tapIndex]
+      if (!reason || jobId.value !== id || sendingFeedback.value) return
+      sendingFeedback.value = true
+      try {
+        await submitAiTryonFeedback(id, reason)
+        if (jobId.value === id) feedbackSent.value = true
+        uni.showToast({ title: '反馈已提交' })
+      } catch (error) {
+        uni.showToast({ title: error instanceof Error ? error.message : '提交失败', icon: 'none' })
+      } finally {
+        sendingFeedback.value = false
+      }
+    },
+  })
+}
+
 async function generate() {
   if (!canGenerate.value || generating.value || remainingQuota.value === 0) return
   const look = props.design ?? s.aiTryOnPost?.look ?? s.currentLook
@@ -315,6 +349,7 @@ async function generate() {
   generating.value = true
   errorMessage.value = ''
   resultUrl.value = ''
+  feedbackSent.value = false
   saved.value = false
   status.value = 'submitted'
   elapsed.value = 0
@@ -580,6 +615,8 @@ onUnmounted(stopTimers)
 .result-kicker { font-size: 8px; letter-spacing: 0.22em; color: #b09072; }
 .result-note { font-size: 10px; color: #9b8674; }
 .result-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 14px; }
+.result-feedback { margin: 8px auto 0; padding: 0 12px; color: #735647; background: transparent; border: 0; font-size: 13px; }
+.result-feedback::after { border: 0; }
 .action-secondary, .action-primary { height: 46px; border-radius: 999px; font-size: 11px; line-height: 46px; }
 .action-secondary { border: 1px solid rgba(91, 68, 53, 0.2); background: transparent; color: #4e3d31; }
 .action-primary { background: #241b16; color: #fffaf1; }

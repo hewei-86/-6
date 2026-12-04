@@ -269,6 +269,24 @@ class TryonJob(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
+class TryonDiagnostics(Base):
+    __tablename__ = "tryon_diagnostics"
+
+    job_id: Mapped[int] = mapped_column(ForeignKey("tryon_jobs.id", ondelete="CASCADE"), primary_key=True)
+    attempts: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    quota_source: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    refunded_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    failure_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
+
+
+class TryonFeedback(Base):
+    __tablename__ = "tryon_feedback"
+
+    job_id: Mapped[int] = mapped_column(ForeignKey("tryon_jobs.id", ondelete="CASCADE"), primary_key=True)
+    reason: Mapped[str] = mapped_column(String(24))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class MembershipOrder(Base):
     __tablename__ = "membership_orders"
 

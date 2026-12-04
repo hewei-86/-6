@@ -10,7 +10,7 @@ from sqlalchemy.pool import StaticPool
 from app.config import settings
 from app.db import Base, get_db
 from app.models import AdminUser, AuditLog, Color, Comment, Look, Post, Report, TryonJob, User, UserIdentity
-from app.routers import admin, user
+from app.routers import admin, ai_tryon, user
 from app.salon_models import Merchant
 from app.security import create_access_token
 from app.seed import seed_colors
@@ -33,6 +33,7 @@ class AdminOperationsTests(TestCase):
         app = FastAPI()
         app.include_router(admin.router)
         app.include_router(user.router)
+        app.include_router(ai_tryon.router)
         app.dependency_overrides[get_db] = lambda: self.db
         self.client = TestClient(app)
         self.addCleanup(self.client.close)
@@ -59,6 +60,43 @@ class AdminOperationsTests(TestCase):
         entry = self.db.query(AuditLog).filter_by(action="user.phone_view").one()
         self.assertEqual(entry.target_id, str(self.person.id))
         self.assertNotIn(phone, str((entry.before_json, entry.after_json)))
+
+    def test_tryon_queue_returns_only_operational_data(self):
+        submitted = datetime.now(UTC).replace(tzinfo=None)
+        job = TryonJob(
+            user_id=self.person.id, provider="jimeng", status="failed",
+            hand_asset_url="/media/private-hand.png", result_asset_url="/media/private-result.png",
+            error_message="upstream message with https://private.invalid/", created_at=submitted,
+            started_at=submitted + timedelta(seconds=2), finished_at=submitted + timedelta(seconds=12),
+        )
+        self.db.add(job)
+        self.db.commit()
+        endpoint = f"{settings.api_prefix}/admin/tryon-jobs"
+        response = self.client.get(endpoint, params={"user_id": self.person.id, "status": "failed"}, headers=self.headers)
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()["jobs"][0]
+        self.assertEqual(result["id"], job.id)
+        self.assertEqual(result["duration_seconds"], 10)
+        self.assertEqual(result["quota_state"], "unknown")
+        self.assertIsNone(result["attempts"])
+        self.assertNotIn("private", response.text)
+
+    def test_tryon_feedback_is_owner_only_and_visible_to_admin_without_assets(self):
+        another = User(nickname="其他用户", handle="@another")
+        self.db.add(another)
+        job = TryonJob(user_id=self.person.id, provider="jimeng", status="succeeded", result_asset_url="/media/private.png")
+        self.db.add(job)
+        self.db.commit()
+        endpoint = f"/api/v1/ai-tryon/jobs/{job.id}/feedback"
+        owner = {"Authorization": f"Bearer {create_access_token(self.person.id, 'user', auth_method='phone')}"}
+        outsider = {"Authorization": f"Bearer {create_access_token(another.id, 'user', auth_method='phone')}"}
+        payload = {"reason": "hand_changed"}
+        self.assertEqual(self.client.post(endpoint, json=payload, headers=outsider).status_code, 404)
+        self.assertEqual(self.client.post(endpoint, json=payload, headers=owner).json(), payload)
+        self.assertEqual(self.client.post(endpoint, json={"reason": "other"}, headers=owner).json(), payload)
+        result = self.client.get(f"{settings.api_prefix}/admin/tryon-jobs?feedback_only=true", headers=self.headers)
+        self.assertEqual(result.json()["jobs"][0]["feedback"]["reason"], "hand_changed")
+        self.assertNotIn("private.png", result.text)
 
     def test_report_opens_original_and_atomically_hides_comment(self):
         post = Post(user_id=self.person.id, look_id=self.look.id, title="原帖",

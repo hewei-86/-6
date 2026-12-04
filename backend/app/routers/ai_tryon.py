@@ -4,9 +4,12 @@ import base64
 import mimetypes
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..ai_tryon_service import (
@@ -19,7 +22,7 @@ from ..config import settings
 from ..db import get_db
 from ..deps import get_current_user
 from ..membership_service import charge_tryon_quota, remaining_tryons
-from ..models import Look, Post, PostDraft, TryonJob, User
+from ..models import Look, Post, PostDraft, TryonFeedback, TryonJob, User
 from ..schemas import AiTryonCreateRequest, AiTryonPublishRequest, TryonDraftRequest
 from ..serializers import iso, look_public, post_public
 from ..tryon_design import render_design_reference
@@ -45,6 +48,32 @@ def _owned_job(db: Session, user: User, job_id: int) -> TryonJob:
     if not job or job.user_id != user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="生成任务不存在")
     return job
+
+
+class FeedbackInput(BaseModel):
+    reason: Literal["hand_changed", "design_mismatch", "other"]
+
+
+@router.post("/jobs/{job_id}/feedback")
+def submit_feedback(
+    job_id: int, payload: FeedbackInput,
+    current: User = Depends(get_current_user), db: Session = Depends(get_db),
+):
+    job = _owned_job(db, current, job_id)
+    if job.status != "succeeded":
+        raise HTTPException(409, "生成完成后才能反馈试戴效果")
+    feedback = db.get(TryonFeedback, job_id)
+    if feedback is None:
+        feedback = TryonFeedback(job_id=job_id, reason=payload.reason)
+        db.add(feedback)
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            feedback = db.get(TryonFeedback, job_id)
+            if feedback is None:
+                raise
+    return {"reason": feedback.reason}
 
 
 @router.post("/jobs", status_code=status.HTTP_201_CREATED)
@@ -112,7 +141,9 @@ def get_ai_tryon_job(
     db: Session = Depends(get_db),
 ):
     job = _owned_job(db, current, job_id)
-    return {**_job_view(job), "remaining_quota": remaining_tryons(db, current)}
+    feedback = db.get(TryonFeedback, job.id)
+    return {**_job_view(job), "remaining_quota": remaining_tryons(db, current),
+            "feedback_reason": feedback.reason if feedback else None}
 
 
 @router.get("/jobs")

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import func, or_
@@ -21,6 +22,9 @@ from ..models import (
     Post,
     Report,
     TryonJob,
+    TryonDiagnostics,
+    TryonFeedback,
+    TryonMembershipCharge,
     User,
     UserIdentity,
 )
@@ -201,6 +205,75 @@ def reveal_user_phone(
     db.commit()
     response.headers["Cache-Control"] = "no-store"
     return {"phone": phone}
+
+
+@router.get("/tryon-jobs")
+def list_tryon_jobs(
+    user_id: int | None = Query(default=None, ge=1),
+    job_id: int | None = Query(default=None, ge=1),
+    job_status: Literal["pending", "submitted", "processing", "succeeded", "failed"] | None = Query(default=None, alias="status"),
+    start_date: date | None = None,
+    end_date: date | None = None,
+    feedback_only: bool = False,
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    admin: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db),
+):
+    beijing = timezone(timedelta(hours=8))
+    if start_date and end_date and start_date > end_date:
+        raise HTTPException(422, "开始日期不能晚于结束日期")
+    if start_date in {date.min, date.max} or end_date in {date.min, date.max}:
+        raise HTTPException(422, "日期超出查询范围")
+    query = (db.query(TryonJob, User.nickname, TryonDiagnostics, TryonFeedback, TryonMembershipCharge.job_id)
+             .join(User, User.id == TryonJob.user_id)
+             .outerjoin(TryonDiagnostics, TryonDiagnostics.job_id == TryonJob.id)
+             .outerjoin(TryonFeedback, TryonFeedback.job_id == TryonJob.id)
+             .outerjoin(TryonMembershipCharge, TryonMembershipCharge.job_id == TryonJob.id))
+    if user_id:
+        query = query.filter(TryonJob.user_id == user_id)
+    if job_id:
+        query = query.filter(TryonJob.id == job_id)
+    if job_status:
+        query = query.filter(TryonJob.status == job_status)
+    if start_date:
+        start = datetime.combine(start_date, time.min, tzinfo=beijing).astimezone(UTC).replace(tzinfo=None)
+        query = query.filter(TryonJob.created_at >= start)
+    if end_date:
+        end = datetime.combine(end_date + timedelta(days=1), time.min, tzinfo=beijing).astimezone(UTC).replace(tzinfo=None)
+        query = query.filter(TryonJob.created_at < end)
+    if feedback_only:
+        query = query.filter(TryonFeedback.job_id.is_not(None))
+
+    total = query.count()
+    jobs = []
+    now = utcnow()
+    for job, nickname, diagnostics, feedback, membership_charge in query.order_by(
+        TryonJob.created_at.desc(), TryonJob.id.desc(),
+    ).offset(offset).limit(limit):
+        duration = (job.finished_at - job.started_at).total_seconds() if job.finished_at and job.started_at else None
+        quota_source = diagnostics.quota_source if diagnostics else None
+        if not quota_source:
+            quota_source = "membership" if membership_charge else "free" if job.quota_charged else None
+        if job.quota_charged:
+            quota_state = "charged"
+        elif (diagnostics and diagnostics.refunded_at) or membership_charge:
+            quota_state = "refunded"
+        else:
+            quota_state = "unknown"
+        jobs.append({
+            "id": job.id, "user_id": job.user_id, "nickname": nickname,
+            "status": job.status, "provider": job.provider, "created_at": iso(job.created_at),
+            "started_at": iso(job.started_at), "finished_at": iso(job.finished_at),
+            "duration_seconds": max(0, round(duration)) if duration is not None else None,
+            "pending_seconds": max(0, round((now - job.created_at).total_seconds()))
+            if job.status in {"pending", "submitted", "processing"} else None,
+            "attempts": diagnostics.attempts if diagnostics else None,
+            "failure_code": diagnostics.failure_code if diagnostics else None,
+            "quota_source": quota_source, "quota_state": quota_state,
+            "refunded_at": iso(diagnostics.refunded_at) if diagnostics else None,
+            "feedback": {"reason": feedback.reason, "created_at": iso(feedback.created_at)} if feedback else None,
+        })
+    return {"jobs": jobs, "total": total}
 
 
 @router.get("/users/{user_id}/membership")

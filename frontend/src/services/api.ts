@@ -566,6 +566,8 @@ export function mapRemoteComments(rawPostsComments: RemoteComment[]): PostCommen
   return rawPostsComments.map(mapRemoteComment)
 }
 
+export type AiTryonFeedbackReason = 'hand_changed' | 'design_mismatch' | 'other'
+
 export interface AiTryonJob {
   id: number
   status: 'submitted' | 'processing' | 'succeeded' | 'failed'
@@ -575,6 +577,7 @@ export interface AiTryonJob {
   created_at: string
   finished_at?: string | null
   remaining_quota?: number
+  feedback_reason?: AiTryonFeedbackReason | null
 }
 
 export function createAiTryonJob(payload: {
@@ -588,6 +591,12 @@ export function createAiTryonJob(payload: {
 
 export function getAiTryonJob(jobId: number): Promise<AiTryonJob> {
   return apiRequest<AiTryonJob>(`/ai-tryon/jobs/${jobId}`)
+}
+
+export function submitAiTryonFeedback(jobId: number, reason: AiTryonFeedbackReason) {
+  return apiRequest<{ reason: AiTryonFeedbackReason }>(`/ai-tryon/jobs/${jobId}/feedback`, {
+    method: 'POST', data: { reason },
+  })
 }
 
 export async function fetchAiTryonJobs(): Promise<AiTryonJob[]> {

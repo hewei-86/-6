@@ -5,7 +5,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from .config import settings
-from .models import MembershipOrder, TryonJob, TryonMembershipCharge, User
+from .models import MembershipOrder, TryonDiagnostics, TryonJob, TryonMembershipCharge, User
 
 MEMBERSHIP_PRICE_CENTS = 1290
 MEMBERSHIP_DAYS = 30
@@ -51,16 +51,18 @@ def charge_tryon_quota(db: Session, user: User, job: TryonJob) -> int:
     order = active_order(db, user.id, utcnow(), lock=True)
     if order and order.remaining_tryons > 0:
         order.remaining_tryons -= 1
-        job.quota_charged = True
-        db.add(job)
-        db.flush()
-        db.add(TryonMembershipCharge(job_id=job.id, order_id=order.id))
+        source = "membership"
     else:
         if user.generation_quota <= 0:
             raise HTTPException(429, detail="AI 试戴次数已用完，可前往会员中心")
         user.generation_quota -= 1
-        job.quota_charged = True
-        db.add(job)
+        source = "free"
+    job.quota_charged = True
+    db.add(job)
+    db.flush()
+    if source == "membership":
+        db.add(TryonMembershipCharge(job_id=job.id, order_id=order.id))
+    db.add(TryonDiagnostics(job_id=job.id, quota_source=source))
     return user.generation_quota + (order.remaining_tryons if order else 0)
 
 
@@ -74,6 +76,12 @@ def refund_tryon_quota(db: Session, job: TryonJob) -> None:
     if result.rowcount != 1:
         return
     charge = db.get(TryonMembershipCharge, job.id)
+    diagnostics = db.get(TryonDiagnostics, job.id)
+    if diagnostics is None:
+        diagnostics = TryonDiagnostics(job_id=job.id)
+        db.add(diagnostics)
+    diagnostics.quota_source = "membership" if charge else "free"
+    diagnostics.refunded_at = utcnow()
     if charge:
         db.execute(
             update(MembershipOrder)

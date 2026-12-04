@@ -274,6 +274,7 @@
                   <td class="cell-muted">{{ formatDate(user.created_at) }}</td>
                   <td class="align-right">
                     <button class="table-button" @click="showReview('membership', user)">会员与订单</button>
+                    <button class="table-button" @click="openTryonJobs(user.id)">试戴任务</button>
                     <button class="table-button" @click="openQuota(user)">调整免费额度</button>
                     <button
                       class="table-button"
@@ -472,6 +473,8 @@
         </section>
 
         <SalonReview v-else-if="activeView === 'salon'" :key="salonRefresh" />
+        <TryonOperations v-else-if="activeView === 'tryon'" :key="tryonUserId ?? 'all'" ref="tryonOperations" :initial-user-id="tryonUserId"
+          @session-error="handleError" />
         <section v-else-if="activeView === 'logs'" class="view">
           <div class="toolbar">
             <div>
@@ -679,6 +682,7 @@ import { getToken, login, request, reviewImage, setToken } from './api'
 import ColorSwatch from './ColorSwatch.vue'
 import PageControls from './PageControls.vue'
 import SalonReview from './SalonReview.vue'
+import TryonOperations from './TryonOperations.vue'
 
 const isDev = import.meta.env.DEV
 const admin = ref(null)
@@ -691,6 +695,8 @@ const loginForm = reactive({
 
 const activeView = ref('overview')
 const salonRefresh = ref(0)
+const tryonOperations = ref(null)
+const tryonUserId = ref(null)
 const loading = ref(false)
 const actionError = ref('')
 const toastMessage = ref('')
@@ -770,6 +776,7 @@ const navItems = [
   { id: 'community', label: '社区审核', icon: '◫', kicker: 'COMMUNITY', title: '社区审核' },
   { id: 'colors', label: '颜色库', icon: '◍', kicker: 'GEL LIBRARY', title: '颜色库' },
   { id: 'salon', label: '商家审核', icon: '◇', kicker: 'NAIL STUDIOS', title: '商家审核' },
+  { id: 'tryon', label: 'AI 试戴任务', icon: '✦', kicker: 'AI TRY-ON', title: 'AI 试戴任务' },
   { id: 'logs', label: '操作记录', icon: '✧', kicker: 'AUDIT TRAIL', title: '操作记录' },
 ]
 
@@ -850,10 +857,12 @@ function logout() {
   userQuery.value = ''
   userSearch.value = ''
   users.value = []
+  tryonUserId.value = null
   activeView.value = 'overview'
 }
 
-function switchView(view) {
+function switchView(view, userId = null) {
+  if (view === 'tryon') tryonUserId.value = userId
   activeView.value = view
   actionError.value = ''
   loadCurrent()
@@ -861,6 +870,10 @@ function switchView(view) {
 
 function refreshCurrent() {
   loadCurrent()
+}
+
+function openTryonJobs(userId) {
+  switchView('tryon', userId)
 }
 
 let currentLoad = 0
@@ -873,6 +886,7 @@ async function loadCurrent() {
     if (view === 'overview') await loadOverview()
     else if (view === 'colors') await loadColors()
     else if (view === 'salon') salonRefresh.value++
+    else if (view === 'tryon') await tryonOperations.value?.refresh()
     else await loadPage(view === 'community' ? communityTab.value : view)
   } catch (error) {
     handleError(error)
