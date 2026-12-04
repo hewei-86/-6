@@ -462,6 +462,7 @@
           <div v-if="!filteredColors.length" class="empty-block">没有符合条件的色号。</div>
         </section>
 
+        <SalonReview v-else-if="activeView === 'salon'" :key="salonRefresh" />
         <section v-else-if="activeView === 'logs'" class="view">
           <div class="toolbar">
             <div>
@@ -664,6 +665,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { getToken, login, request, reviewImage, setToken } from './api'
 import ColorSwatch from './ColorSwatch.vue'
 import PageControls from './PageControls.vue'
+import SalonReview from './SalonReview.vue'
 
 const isDev = import.meta.env.DEV
 const admin = ref(null)
@@ -675,6 +677,7 @@ const loginForm = reactive({
 })
 
 const activeView = ref('overview')
+const salonRefresh = ref(0)
 const loading = ref(false)
 const actionError = ref('')
 const toastMessage = ref('')
@@ -752,6 +755,7 @@ const navItems = [
   { id: 'users', label: '用户', icon: '◌', kicker: 'MEMBERS', title: '用户管理' },
   { id: 'community', label: '社区审核', icon: '◫', kicker: 'COMMUNITY', title: '社区审核' },
   { id: 'colors', label: '颜色库', icon: '◍', kicker: 'GEL LIBRARY', title: '颜色库' },
+  { id: 'salon', label: '商家审核', icon: '◇', kicker: 'NAIL STUDIOS', title: '商家审核' },
   { id: 'logs', label: '操作记录', icon: '✧', kicker: 'AUDIT TRAIL', title: '操作记录' },
 ]
 
@@ -851,6 +855,7 @@ async function loadCurrent() {
   try {
     if (view === 'overview') await loadOverview()
     else if (view === 'colors') await loadColors()
+    else if (view === 'salon') salonRefresh.value++
     else await loadPage(view === 'community' ? communityTab.value : view)
   } catch (error) {
     handleError(error)

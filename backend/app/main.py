@@ -12,7 +12,7 @@ from .config import settings
 from .db import Base, SessionLocal, engine
 from .models import Color
 from .seed import NEW_COLOR_CODES, seed_database
-from .routers import admin, ai_tryon, assistant, membership, nearby, phone_auth, post_drafts, social, user
+from .routers import admin, ai_tryon, assistant, membership, nearby, phone_auth, post_drafts, salon_business, social, user
 
 
 def _media_dir() -> Path:
@@ -78,6 +78,7 @@ app.include_router(ai_tryon.router)
 app.include_router(nearby.router)
 app.include_router(membership.router)
 app.include_router(admin.router)
+app.include_router(salon_business.router)
 app.mount("/media", StaticFiles(directory=str(_media_dir())), name="media")
 
 

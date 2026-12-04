@@ -89,6 +89,7 @@
                 <text v-if="salon.price">¥{{ salon.price }}/人</text>
               </view>
               <view class="salon-actions">
+                <view v-if="merchantByPoi[salon.id]" class="action ghost" @tap.stop="consultAt(merchantByPoi[salon.id])">咨询</view>
                 <view v-if="salon.tel" class="action ghost" @tap.stop="callSalon(salon)">电话</view>
                 <view class="action solid" @tap.stop="navigateTo(salon)">导航 ↗</view>
               </view>
@@ -121,6 +122,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useAppStore } from '../../composables/useAppStore'
 import { useNearbySearch } from '../../composables/useNearbySearch'
 import type { DevicePoint, NearbySalon } from '../../services/nearby'
+import { salonApi } from '../../services/salonBusiness'
 import { distanceMeters, type GeoPoint } from '../../utils/nearbyLocation'
 // #ifdef H5
 import { convertBrowserPoint, loadAmapSdk } from '../../services/amap'
@@ -134,6 +136,22 @@ const areaError = ref('')
 const mapCenter = ref<GeoPoint | null>(null)
 const devicePoint = ref<GeoPoint | null>(null)
 const selectedId = ref('')
+const merchantByPoi = ref<Record<string, number>>({})
+
+async function refreshConsultableSalons() {
+  try {
+    const merchants = await salonApi.merchants()
+    merchantByPoi.value = Object.fromEntries(merchants.flatMap(item => item.poi_id ? [[item.poi_id, item.id]] : []))
+  } catch {
+    merchantByPoi.value = {}
+  }
+}
+
+function consultAt(merchantId: number) {
+  uni.navigateTo({ url: `/pages/salon-business/index?mode=request&merchant_id=${merchantId}` })
+}
+
+watch(() => props.pageVisible, visible => { if (visible) void refreshConsultableSalons() }, { immediate: true })
 
 // #ifdef H5
 const mapMessage = ref('地图加载中…')

@@ -9,6 +9,16 @@
       }
     },
     {
+      "path": "pages/salon-business/index",
+      "style": {
+        "navigationStyle": "default",
+        "navigationBarTitleText": "甲语商家服务",
+        "navigationBarTextStyle": "black",
+        "navigationBarBackgroundColor": "#f8f1e7",
+        "backgroundColor": "#f8f1e7"
+      }
+    },
+    {
       "path": "pages/about/index",
       "style": {
         "navigationStyle": "default",

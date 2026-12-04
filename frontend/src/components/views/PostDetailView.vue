@@ -71,6 +71,10 @@
           </view>
         </view>
 
+        <button v-if="/^\d+$/.test(post.id)" class="salon-consult-button" @tap="consultForPost">
+          找美甲师做这款
+        </button>
+
         <view v-if="post.external" class="source-row" @tap="copySource">
           <view class="source-main">
             <text class="source-kicker">ORIGINAL INSPIRATION</text>
@@ -269,6 +273,11 @@ watch(
     activeImage.value = 0
   },
 )
+
+function consultForPost() {
+  if (!post.value) return
+  uni.navigateTo({ url: `/pages/salon-business/index?mode=request&post_id=${encodeURIComponent(post.value.id)}` })
+}
 
 function tryOnLook() {
   if (!post.value) return
@@ -914,6 +923,14 @@ function copySource() {
   background: rgba(250, 244, 236, 0.97);
   border-top: 1px solid rgba(102, 75, 54, 0.1);
   box-shadow: 0 -8px 22px rgba(73, 48, 31, 0.05);
+}
+
+.salon-consult-button {
+  margin: 0 0 16px;
+  border-radius: 14px;
+  background: #ecd8c5;
+  color: #513628;
+  font-size: 14px;
 }
 
 .action-icon-button {

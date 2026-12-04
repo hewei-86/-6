@@ -210,6 +210,14 @@
         </view>
       </view>
 
+      <button class="about-entry" @tap="openSalonPage('merchant')">
+        <text>美甲师／门店入驻与工作台</text>
+        <text class="about-arrow" aria-hidden="true">›</text>
+      </button>
+      <button class="about-entry" @tap="openSalonPage('customer')">
+        <text>我的咨询</text>
+        <text class="about-arrow" aria-hidden="true">›</text>
+      </button>
       <button class="about-entry" @tap="openAbout">
         <text>关于甲语</text>
         <text class="about-arrow" aria-hidden="true">›</text>
@@ -307,6 +315,10 @@ const draftCountLabel = computed(() =>
 
 function openAbout() {
   uni.navigateTo({ url: '/pages/about/index' })
+}
+
+function openSalonPage(mode: 'merchant' | 'customer') {
+  uni.navigateTo({ url: `/pages/salon-business/index?mode=${mode}` })
 }
 
 function draftMeta(draft: PublishDraft): string {

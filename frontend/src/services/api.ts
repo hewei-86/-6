@@ -90,9 +90,12 @@ export function apiRequest<T>(path: string, options: RequestOptions = {}): Promi
           resolve(response.data as T)
           return
         }
-        const body = response.data as { detail?: string } | undefined
+        const body = response.data as { detail?: string | Array<{ msg?: string }> } | undefined
         if (status === 401 && token) sessionExpired?.()
-        reject(new ApiError(body?.detail || `请求失败（${status}）`, status))
+        const rawDetail = body?.detail
+        const detail = typeof rawDetail === 'string' ? rawDetail :
+          Array.isArray(rawDetail) ? rawDetail[0]?.msg?.replace(/^Value error, /, '') : undefined
+        reject(new ApiError(detail || `请求失败（${status}）`, status))
       },
       fail: (error) => {
         reject(new ApiError(error.errMsg || '网络连接失败，请检查后端服务', 0))
